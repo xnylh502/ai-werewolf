@@ -1,0 +1,495 @@
+.sidebar {
+  position: relative;
+  background: var(--bg-elev);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  transition: width 320ms var(--ease);
+  flex-shrink: 0;
+}
+
+.sidebar--open {
+  width: 360px;
+}
+
+.sidebar--closed {
+  width: 28px;
+}
+
+.sidebar__toggle {
+  position: absolute;
+  top: 1rem;
+  left: -14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  display: grid;
+  place-items: center;
+  font-size: 1.1rem;
+  padding: 0;
+  z-index: 10;
+  cursor: pointer;
+}
+
+.sidebar__toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.sidebar__tabs {
+  display: flex;
+  background: oklch(14% 0.02 270 / 0.5);
+  margin: 0.5rem;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 2px 4px oklch(0% 0 0 / 0.4), 0 1px 0 oklch(100% 0 0 / 0.05);
+  gap: 4px;
+}
+
+.sidebar__tab {
+  flex: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-md) - 4px);
+  padding: 0.5rem 0.1rem;
+  color: var(--text-mute);
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  transition: all 200ms var(--ease);
+  cursor: pointer;
+  letter-spacing: -0.02em;
+}
+
+.sidebar__tab:hover {
+  background: oklch(25% 0.05 270 / 0.5);
+  color: var(--text);
+}
+
+.sidebar__tab.active {
+  background: var(--bg-card);
+  color: var(--accent);
+  border-color: var(--border-soft);
+  box-shadow: 0 2px 8px oklch(0% 0 0 / 0.3);
+}
+
+.sidebar__count {
+  font-size: 0.65rem;
+  background: oklch(0% 0 0 / 0.3);
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  color: inherit;
+  opacity: 0.8;
+  font-family: var(--font-mono);
+  box-shadow: inset 0 1px 2px oklch(0% 0 0 / 0.5);
+}
+
+.sidebar__tab.active .sidebar__count {
+  background: var(--accent);
+  color: oklch(10% 0 0);
+  opacity: 1;
+  box-shadow: 0 0 8px var(--accent-soft);
+}
+
+.sidebar__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem;
+}
+
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow-y: auto;
+  height: 100%;
+}
+
+.log-empty {
+  color: var(--text-mute);
+  text-align: center;
+  padding: 2rem 0;
+  font-style: italic;
+  font-size: 0.85rem;
+}
+
+.log-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.log-row--phase {
+  border-top: 1px dashed var(--border);
+  padding-top: 0.5rem;
+  margin-top: 0.2rem;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.log-row__pill {
+  flex-shrink: 0;
+  background: var(--bg-card);
+  color: var(--accent);
+  padding: 0.05rem 0.45rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.log-row__text {
+  color: var(--text);
+  flex: 1;
+  word-break: break-word;
+}
+
+.log-row--announce_death .log-row__text,
+.log-row--no_death .log-row__text {
+  color: oklch(85% 0.12 60);
+}
+
+.log-row--vote_result .log-row__text {
+  color: oklch(82% 0.15 50);
+  font-weight: 600;
+}
+
+.log-row--hunter_shot .log-row__text {
+  color: var(--hunter);
+}
+
+.log-row--game_over .log-row__text {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.thought-row {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.thought-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.72rem;
+}
+
+.thought-row__id {
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+.thought-row__id.role-wolf { color: var(--wolf); }
+.thought-row__id.role-seer { color: var(--seer); }
+.thought-row__id.role-witch { color: var(--witch); }
+.thought-row__id.role-hunter { color: var(--hunter); }
+.thought-row__id.role-villager { color: var(--villager); }
+
+.thought-row__phase {
+  color: var(--text-mute);
+}
+
+.thought-row__action {
+  font-size: 0.7rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.thought-row__body {
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+/* ============================================================
+   赛博极客脑电波心智档案馆 视觉美化
+   ============================================================ */
+
+.thought-archive {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 0.75rem;
+}
+
+/* 水晶质感筛选按钮栏 */
+.thought-archive__filter {
+  display: flex;
+  gap: 4px;
+  background: oklch(14% 0.01 270 / 0.5);
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  overflow-x: auto;
+}
+
+.filter-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-mute);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 200ms var(--ease);
+}
+
+.filter-btn:hover {
+  color: var(--text);
+  background: oklch(25% 0.02 270 / 0.5);
+}
+
+.filter-btn.active {
+  background: var(--accent);
+  color: oklch(100% 0 0);
+  border-color: oklch(80% 0.16 200);
+  box-shadow: 0 0 10px var(--accent-soft);
+}
+
+/* 过滤按钮：座位样式 */
+.filter-btn--seat {
+  font-family: var(--font-mono);
+  min-width: 28px;
+  padding: 0.25rem 0;
+  text-align: center;
+}
+
+/* 死亡 AI 的大脑数据残片筛选按钮 */
+.filter-btn--seat.dead {
+  color: oklch(50% 0.1 20 / 0.8);
+  border-color: oklch(35% 0.1 20 / 0.4);
+  background: oklch(18% 0.02 20 / 0.3);
+}
+
+.filter-btn--seat.dead.active {
+  background: oklch(42% 0.18 20);
+  color: oklch(95% 0.05 20);
+  border-color: oklch(55% 0.2 20);
+  box-shadow: 0 0 8px oklch(42% 0.18 20 / 0.5);
+}
+
+/* ============================================================
+   思考卡片阵营微光与左边框重塑 (红狼、蓝神、灰民)
+   ============================================================ */
+
+/* 狼人思考卡片 */
+.thought-row.thought-row--wolf {
+  border-left: 2.5px solid var(--wolf);
+  box-shadow: inset 3px 0 12px oklch(45% 0.22 25 / 0.08);
+}
+.thought-row.thought-row--wolf:hover {
+  border-color: var(--wolf);
+  box-shadow: 0 0 12px oklch(45% 0.22 25 / 0.15), inset 3px 0 12px oklch(45% 0.22 25 / 0.12);
+}
+
+/* 预言家思考卡片 */
+.thought-row.thought-row--seer {
+  border-left: 2.5px solid var(--seer);
+  box-shadow: inset 3px 0 12px oklch(45% 0.12 230 / 0.08);
+}
+.thought-row.thought-row--seer:hover {
+  border-color: var(--seer);
+  box-shadow: 0 0 12px oklch(45% 0.12 230 / 0.15), inset 3px 0 12px oklch(45% 0.12 230 / 0.12);
+}
+
+/* 女巫思考卡片 */
+.thought-row.thought-row--witch {
+  border-left: 2.5px solid var(--witch);
+  box-shadow: inset 3px 0 12px oklch(45% 0.15 310 / 0.08);
+}
+.thought-row.thought-row--witch:hover {
+  border-color: var(--witch);
+  box-shadow: 0 0 12px oklch(45% 0.15 310 / 0.15), inset 3px 0 12px oklch(45% 0.15 310 / 0.12);
+}
+
+/* 猎人思考卡片 */
+.thought-row.thought-row--hunter {
+  border-left: 2.5px solid var(--hunter);
+  box-shadow: inset 3px 0 12px oklch(45% 0.14 60 / 0.08);
+}
+.thought-row.thought-row--hunter:hover {
+  border-color: var(--hunter);
+  box-shadow: 0 0 12px oklch(45% 0.14 60 / 0.15), inset 3px 0 12px oklch(45% 0.14 60 / 0.12);
+}
+
+/* 平民思考卡片 */
+.thought-row.thought-row--villager {
+  border-left: 2.5px solid var(--villager);
+  box-shadow: inset 3px 0 12px oklch(45% 0.1 150 / 0.05);
+}
+.thought-row.thought-row--villager:hover {
+  border-color: var(--villager);
+  box-shadow: 0 0 8px oklch(45% 0.1 150 / 0.1), inset 3px 0 12px oklch(45% 0.1 150 / 0.08);
+}
+
+/* ============================================================
+   公共发言列表与气泡卡片 样式
+   ============================================================ */
+.speech-row {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--duration) var(--ease), box-shadow var(--duration) var(--ease);
+}
+
+.speech-row:hover {
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-md);
+}
+
+.speech-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+}
+
+.speech-row__speaker {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.speech-row__badge {
+  font-size: 0.65rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 4px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.badge--speech {
+  background: oklch(25% 0.06 200 / 0.25);
+  color: var(--accent);
+  border: 1px solid oklch(50% 0.12 200 / 0.4);
+}
+
+.badge--last-words {
+  background: oklch(25% 0.08 30 / 0.25);
+  color: oklch(75% 0.15 30);
+  border: 1px solid oklch(50% 0.15 30 / 0.4);
+}
+
+.badge--hunter-shot {
+  background: oklch(25% 0.1 60 / 0.25);
+  color: var(--hunter);
+  border: 1px solid oklch(50% 0.12 60 / 0.4);
+}
+
+.speech-row__time {
+  color: var(--text-mute);
+  font-family: var(--font-mono);
+}
+
+.speech-row__body {
+  font-size: 0.85rem;
+  color: var(--text);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  font-style: italic;
+  font-family: var(--font-sans);
+  background: oklch(0% 0 0 / 0.15);
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  border-left: 2px solid oklch(100% 0 0 / 0.1);
+}
+
+/* ============================================================
+   狼人夜话私密面板 样式
+   ============================================================ */
+.wolf-row {
+  background: radial-gradient(circle at 10% 20%, oklch(25% 0.08 25 / 0.85), oklch(14% 0.02 25 / 0.95));
+  border: 1px solid oklch(40% 0.15 25 / 0.5);
+  border-left: 3px solid var(--wolf);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  box-shadow: 0 4px 12px oklch(0% 0 0 / 0.3);
+  transition: all 250ms var(--ease);
+}
+
+.wolf-row:hover {
+  border-color: oklch(55% 0.2 25 / 0.8);
+  box-shadow: 0 6px 16px oklch(40% 0.18 25 / 0.3);
+}
+
+.wolf-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  border-bottom: 1px dashed oklch(35% 0.08 25 / 0.3);
+  padding-bottom: 0.25rem;
+}
+
+.wolf-row__speaker {
+  font-weight: 700;
+  color: var(--wolf);
+  text-shadow: 0 0 6px oklch(45% 0.18 25 / 0.6);
+}
+
+.wolf-row__time {
+  color: oklch(65% 0.08 25);
+  font-family: var(--font-mono);
+}
+
+.wolf-row__thinking {
+  font-size: 0.72rem;
+  color: oklch(82% 0.06 25);
+  background: oklch(0% 0 0 / 0.3);
+  padding: 0.35rem 0.55rem;
+  border-radius: 4px;
+  border-left: 2px solid oklch(45% 0.1 25 / 0.4);
+  line-height: 1.5;
+}
+
+.wolf-row__thinking-label {
+  color: oklch(55% 0.12 25);
+  font-weight: 800;
+  margin-right: 4px;
+}
+
+.wolf-row__proposal {
+  font-size: 0.82rem;
+  color: oklch(92% 0.04 25);
+  line-height: 1.5;
+  font-style: italic;
+  background: oklch(35% 0.15 25 / 0.1);
+  padding: 0.35rem 0.55rem;
+  border-radius: 4px;
+}
+
+.wolf-row__proposal-label {
+  color: var(--wolf);
+  font-weight: 800;
+  margin-right: 4px;
+  font-style: normal;
+}
+
+

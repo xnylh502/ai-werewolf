@@ -1,0 +1,198 @@
+.stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 58%;
+  height: 58%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  padding: 2rem;
+  text-align: center;
+  transition: background 500ms var(--ease), box-shadow 500ms var(--ease);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    inset 0 0 60px oklch(0% 0 0 / 0.5),
+    0 30px 80px -30px oklch(0% 0 0 / 0.8);
+  overflow: hidden;
+}
+
+.stage--night {
+  background:
+    radial-gradient(ellipse at 50% 30%, oklch(28% 0.04 270 / 0.9), oklch(15% 0.02 270) 70%),
+    radial-gradient(circle at 80% 20%, oklch(60% 0.18 220 / 0.15), transparent 40%);
+}
+
+.stage--day {
+  background:
+    radial-gradient(ellipse at 50% 40%, oklch(38% 0.04 60 / 0.85), oklch(22% 0.02 50) 75%),
+    radial-gradient(circle at 30% 20%, oklch(78% 0.15 60 / 0.18), transparent 50%);
+}
+
+.stage.pulse {
+  animation: stagePulse 600ms var(--ease);
+}
+
+@keyframes stagePulse {
+  0% { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 60px oklch(0% 0 0 / 0.5), 0 0 0 0 var(--accent-soft); }
+  100% { box-shadow: inset 0 0 0 1px var(--border), inset 0 0 60px oklch(0% 0 0 / 0.5), 0 30px 80px -30px oklch(0% 0 0 / 0.8); }
+}
+
+.stage__phase-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: oklch(0% 0 0 / 0.4);
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  backdrop-filter: blur(4px);
+}
+
+.stage__day-tag {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-mute);
+}
+
+.stage__phase-label {
+  font-size: 0.82rem;
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.stage__narration {
+  font-size: 1.1rem;
+  color: var(--text-dim);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.stage__quote {
+  max-width: 90%;
+  background: oklch(0% 0 0 / 0.35);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  backdrop-filter: blur(8px);
+  max-height: 60%;
+  overflow-y: auto;
+}
+
+.stage__quote-speaker {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
+
+.stage__quote-id {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.stage__quote-id-label {
+  font-size: 0.85rem;
+  color: var(--text-mute);
+}
+
+.stage__quote-text {
+  font-size: 1rem;
+  color: var(--text);
+  line-height: 1.6;
+  text-align: center;
+  white-space: pre-wrap;
+}
+
+.stage__stream {
+  max-width: 90%;
+  background: oklch(0% 0 0 / 0.55);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 0.85rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  backdrop-filter: blur(8px);
+  max-height: 60%;
+  overflow-y: auto;
+  box-shadow: 0 0 30px oklch(78% 0.18 200 / 0.18);
+}
+
+.stage__stream-head {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--accent);
+}
+
+.stage__stream-id {
+  font-family: var(--font-mono);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.stage__stream-label {
+  font-size: 0.78rem;
+  color: var(--text-mute);
+  letter-spacing: 0.05em;
+}
+
+.stage__stream-text {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+}
+
+.stage__quote-caret {
+  color: var(--accent);
+  margin-left: 2px;
+  animation: caretBlink 0.7s steps(2) infinite;
+}
+
+@keyframes caretBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.stage__quote-kind {
+  font-size: 0.68rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.stage__winner {
+  position: absolute;
+  bottom: 1.2rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  padding: 0.4rem 1.2rem;
+  border-radius: 999px;
+  letter-spacing: 0.06em;
+}
+
+.stage__winner--wolf {
+  background: oklch(35% 0.18 25);
+  color: oklch(95% 0.08 25);
+  border: 1px solid oklch(55% 0.2 25);
+}
+
+.stage__winner--good {
+  background: oklch(35% 0.15 150);
+  color: oklch(95% 0.08 150);
+  border: 1px solid oklch(55% 0.18 150);
+}

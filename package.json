@@ -1,0 +1,26 @@
+{
+  "name": "ai-werewolf",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -n backend,frontend -c blue,magenta \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:frontend": "npm --workspace frontend run dev",
+    "dev:backend": "npm --workspace backend run dev",
+    "electron": "node electron/run.cjs",
+    "electron:wait": "wait-on http://localhost:5173 && node electron/run.cjs",
+    "app": "concurrently -n backend,frontend,electron -c blue,magenta,cyan -k \"npm:dev:backend\" \"npm:dev:frontend\" \"npm:electron:wait\"",
+    "build": "npm --workspace frontend run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "electron": "^33.2.1",
+    "sharp": "^0.34.5",
+    "to-ico": "^1.1.5",
+    "wait-on": "^8.0.1"
+  }
+}

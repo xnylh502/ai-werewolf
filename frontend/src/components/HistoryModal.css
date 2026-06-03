@@ -1,0 +1,307 @@
+.history {
+  width: min(960px, 96vw);
+  height: min(720px, 92vh);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  grid-template-rows: auto 1fr;
+  animation: scaleIn 240ms var(--ease);
+  overflow: hidden;
+}
+
+.history__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.history__header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.history__header-right {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.history__body {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  min-height: 0;
+}
+
+.history__list {
+  border-right: 1px solid var(--border);
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  overflow-y: auto;
+}
+
+.history__detail {
+  padding: 1rem 1.2rem;
+  overflow-y: auto;
+}
+
+.history__hint {
+  color: var(--text-mute);
+  font-style: italic;
+  padding: 1.5rem 0.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.replay-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color var(--duration) var(--ease);
+}
+
+.replay-row:hover {
+  border-color: var(--accent);
+}
+
+.replay-row.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.replay-row__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.replay-row__title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.replay-row__days {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.replay-row__date {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+  font-family: var(--font-mono);
+}
+
+.winner-tag {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.winner-tag.winner-wolf {
+  background: oklch(35% 0.15 25);
+  color: oklch(90% 0.12 25);
+}
+
+.winner-tag.winner-good {
+  background: oklch(35% 0.12 150);
+  color: oklch(90% 0.12 150);
+}
+
+.winner-tag.winner-unknown {
+  background: var(--bg);
+  color: var(--text-mute);
+  border: 1px solid var(--border);
+}
+
+.winner-tag.winner-interrupted {
+  background: oklch(30% 0.08 250);
+  color: oklch(80% 0.08 250);
+  border: 1px solid oklch(40% 0.08 250);
+}
+
+.replay-row__delete {
+  background: transparent;
+  border: none;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-mute);
+  border-radius: 4px;
+}
+
+.replay-row__delete:hover {
+  color: oklch(80% 0.18 25);
+  background: var(--bg);
+}
+
+/* ============================================================
+   详情区
+   ============================================================ */
+.replay-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.replay-detail__roles {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.85rem;
+}
+
+.replay-detail__roles-title {
+  font-size: 0.75rem;
+  color: var(--accent);
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
+}
+
+.replay-detail__roles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 0.4rem;
+}
+
+.replay-role {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0.35rem 0.4rem;
+  background: var(--bg);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  font-size: 0.74rem;
+}
+
+.replay-role.role-wolf { color: var(--wolf); }
+.replay-role.role-seer { color: var(--seer); }
+.replay-role.role-witch { color: var(--witch); }
+.replay-role.role-hunter { color: var(--hunter); }
+.replay-role.role-villager { color: var(--villager); }
+.replay-role.role-guard { color: var(--guard, oklch(70% 0.12 200)); }
+.replay-role.role-idiot { color: var(--idiot, oklch(75% 0.14 80)); }
+
+.replay-role__id {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.replay-role__status {
+  font-size: 0.66rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+}
+
+.replay-role__status.alive {
+  background: oklch(28% 0.12 150);
+  color: oklch(88% 0.1 150);
+}
+
+.replay-role__status.dead {
+  background: var(--bg-card);
+  color: var(--text-mute);
+}
+
+.replay-detail__log-title {
+  font-size: 0.75rem;
+  color: var(--accent);
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  text-transform: uppercase;
+  margin-bottom: 0.4rem;
+}
+
+.replay-detail__log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.replay-log {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.replay-log--phase_change {
+  border-top: 1px dashed var(--border);
+  padding-top: 0.4rem;
+  margin-top: 0.2rem;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.replay-log__id {
+  flex-shrink: 0;
+  background: var(--bg-card);
+  color: var(--accent);
+  padding: 0.05rem 0.45rem;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.replay-log__text {
+  color: var(--text);
+}
+
+.replay-thought {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.6rem;
+  margin-bottom: 0.35rem;
+}
+
+.replay-thought__head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: var(--text-mute);
+}
+
+.replay-thought__id {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.replay-thought__action {
+  font-size: 0.7rem;
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.replay-thought__body {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  margin-top: 2px;
+}

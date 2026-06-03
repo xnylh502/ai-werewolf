@@ -1,0 +1,14 @@
+游戏音效素材来源
+================
+
+全部为 Kenney (kenney.nl) 制作的音效,授权 CC0 1.0 Universal(公共领域,可商用、免署名)。
+
+- RPG Audio 包(.ogg):wolf / seer / witch / guard / demonhunter / hunter / night / day
+  来源:https://kenney.nl/assets/rpg-audio
+- Interface Sounds 包(.wav):death / safe / vote / voteresult / speech / sheriff / win / lose / lastwords
+  来源:https://kenney.nl/assets/interface-sounds
+
+CC0 不要求署名,此文件仅作来源追溯记录。
+原始文件通过以下 GitHub 镜像下载:
+- https://github.com/Boyquotes/kenney-rpg-audio-for-godot
+- https://github.com/Calinou/kenney-interface-sounds

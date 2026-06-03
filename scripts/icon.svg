@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AI 狼人杀 桌面图标 v3
+  主体 = Lorc 的 wolf-howl(game-icons.net, CC BY 3.0)做负空间月亮+狼一体化剪影
+  背景 = 深夜空径向渐变 + 暖月晕 + 星点
+  外圈 = 双层金边
+  ─────────────────────────────
+  ATTRIBUTION:
+    "Wolf howl" icon by Lorc — https://game-icons.net/1x1/lorc/wolf-howl.html
+    Licensed under CC BY 3.0 — https://creativecommons.org/licenses/by/3.0/
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="geometricPrecision">
+
+  <defs>
+    <!-- 深夜空 -->
+    <radialGradient id="sky" cx="50%" cy="45%" r="75%">
+      <stop offset="0%"   stop-color="#3a2f5c"/>
+      <stop offset="55%"  stop-color="#1a1438"/>
+      <stop offset="100%" stop-color="#0a0820"/>
+    </radialGradient>
+
+    <!-- 月晕(暖色) -->
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%"   stop-color="#ffe8a8" stop-opacity="0.65"/>
+      <stop offset="50%"  stop-color="#f4c870" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#f4c870" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 月亮主色:奶油 + 暖白渐变 -->
+    <radialGradient id="moonFill" cx="40%" cy="38%" r="65%">
+      <stop offset="0%"   stop-color="#fffbe6"/>
+      <stop offset="50%"  stop-color="#fae9a8"/>
+      <stop offset="100%" stop-color="#e2b860"/>
+    </radialGradient>
+
+    <!-- 内圈柔光,做"深度感" -->
+    <radialGradient id="innerVignette" cx="50%" cy="50%" r="50%">
+      <stop offset="80%"  stop-color="#000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0.45"/>
+    </radialGradient>
+
+    <!-- 外框金属渐变 -->
+    <linearGradient id="rimGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#d8b070"/>
+      <stop offset="48%"  stop-color="#8a6230"/>
+      <stop offset="52%"  stop-color="#a87a3c"/>
+      <stop offset="100%" stop-color="#e8c878"/>
+    </linearGradient>
+
+    <!-- 月亮高光(左上小白点) -->
+    <radialGradient id="moonHighlight" cx="30%" cy="25%" r="35%">
+      <stop offset="0%"   stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <symbol id="star">
+      <circle r="2" fill="#fff" opacity="0.85"/>
+    </symbol>
+  </defs>
+
+  <!-- 圆形夜空底 -->
+  <circle cx="256" cy="256" r="248" fill="url(#sky)"/>
+
+  <!-- 散星 -->
+  <use href="#star" x="80"  y="110" transform="scale(0.9)"/>
+  <use href="#star" x="450" y="120" transform="scale(0.7)"/>
+  <use href="#star" x="60"  y="200" transform="scale(0.6)"/>
+  <use href="#star" x="60"  y="320" transform="scale(0.7)"/>
+  <use href="#star" x="455" y="240" transform="scale(0.8)"/>
+  <use href="#star" x="475" y="345"/>
+  <use href="#star" x="110" y="70"  transform="scale(0.5)"/>
+  <use href="#star" x="155" y="450" transform="scale(0.6)"/>
+  <use href="#star" x="380" y="80"  transform="scale(0.5)"/>
+  <use href="#star" x="420" y="430" transform="scale(0.6)"/>
+  <use href="#star" x="200" y="50"  transform="scale(0.45)"/>
+  <use href="#star" x="100" y="380" transform="scale(0.45)"/>
+
+  <!-- 月晕 -->
+  <circle cx="256" cy="256" r="200" fill="url(#halo)"/>
+
+  <!-- 月亮主体(基底) -->
+  <circle cx="256" cy="256" r="155" fill="url(#moonFill)"/>
+
+  <!-- 月亮高光 -->
+  <ellipse cx="220" cy="200" rx="65" ry="50" fill="url(#moonHighlight)"/>
+
+  <!-- ───── 主角:Lorc 的 wolf-howl 路径 ─────
+       原 viewBox 0-512,这里把它当遮罩用 —— 路径覆盖月亮区域,
+       通过 evenodd 填充规则产生狼形负空间,让深色背景从狼形里透出来。 -->
+  <g style="mix-blend-mode: multiply;">
+    <path fill="#1a1438" fill-rule="evenodd" d="M255.563 22.094c-126.81 0-229.594 102.784-229.594 229.594 0 25.4 4.132 49.846 11.75 72.687 40.154-24.203 76.02-41.17 107.56-52.03-35.752 5.615-66.405 23.66-109.843 4 31.552-27.765 87.682-65.842 138.532-71.658 26.58-21.615 68.113-43.962 89.655-37.28 30.492-26.873 67.982-61.093 108.125-85.75 10.667 16.156 17.124 35.94 12.563 57.874-80.37 20.205-61.692 148.928 13.468 67.44 6.348 13.064 9.41 26.665 9.095 41.436-32.675 33.83-66.97 63.026-101.938 87.906.466 23.99-5.605 52.915-19 84.813-5.635 13.42-7.33 36.406 22.875 53.97 101.14-24.012 176.375-114.924 176.375-223.408 0-126.81-102.815-229.593-229.625-229.593zm3.312 164.375c-17.835 2.22-32.794 9.046-45.844 18.968 12.083-.036 25.612 2.882 37.5 6.156 6.208-6.698 10.236-18.52 8.345-25.125z"/>
+  </g>
+
+  <!-- 内圈暗角(增加景深) -->
+  <circle cx="256" cy="256" r="248" fill="url(#innerVignette)"/>
+
+  <!-- ─── 双层外框:金边 + 内深色描边 ─── -->
+  <circle cx="256" cy="256" r="246" fill="none" stroke="url(#rimGold)" stroke-width="8"/>
+  <circle cx="256" cy="256" r="240" fill="none" stroke="#3a2814" stroke-width="2" opacity="0.75"/>
+  <circle cx="256" cy="256" r="234" fill="none" stroke="#fff" stroke-width="0.8" opacity="0.25"/>
+</svg>

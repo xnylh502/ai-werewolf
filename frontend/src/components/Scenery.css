@@ -1,0 +1,212 @@
+.scenery {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  transition: background 1.2s var(--ease);
+}
+
+.scenery--night {
+  background:
+    radial-gradient(ellipse at 75% 22%, oklch(38% 0.1 240 / 0.45), transparent 45%),
+    radial-gradient(ellipse at 30% 90%, oklch(22% 0.05 280 / 0.6), transparent 50%),
+    linear-gradient(180deg, oklch(15% 0.04 270), oklch(11% 0.025 270) 60%, oklch(8% 0.02 280));
+}
+
+.scenery--day {
+  background:
+    radial-gradient(ellipse at 25% 18%, oklch(78% 0.15 70 / 0.5), transparent 45%),
+    radial-gradient(ellipse at 70% 85%, oklch(55% 0.08 200 / 0.35), transparent 55%),
+    linear-gradient(180deg, oklch(68% 0.08 220), oklch(72% 0.1 70) 55%, oklch(55% 0.13 50));
+}
+
+/* ============================================================
+   太阳 / 月亮
+   ============================================================ */
+.scenery__sun,
+.scenery__moon {
+  position: absolute;
+  border-radius: 50%;
+  transition: opacity 1s var(--ease), transform 1.2s var(--ease);
+}
+
+.scenery__sun {
+  width: 220px;
+  height: 220px;
+  top: -40px;
+  left: 8%;
+  background: radial-gradient(
+    circle,
+    oklch(95% 0.15 80 / 0.95) 0%,
+    oklch(85% 0.2 60 / 0.6) 30%,
+    oklch(70% 0.2 50 / 0.1) 60%,
+    transparent 75%
+  );
+  filter: blur(2px);
+  opacity: 0;
+  transform: translateY(-30px) scale(0.85);
+}
+
+.scenery--day .scenery__sun {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  animation: sunBreath 8s ease-in-out infinite;
+}
+
+@keyframes sunBreath {
+  0%, 100% { filter: blur(2px) brightness(1); }
+  50% { filter: blur(3px) brightness(1.08); }
+}
+
+.scenery__moon {
+  width: 130px;
+  height: 130px;
+  top: 50px;
+  right: 10%;
+  background: radial-gradient(
+    circle at 35% 35%,
+    oklch(92% 0.02 230),
+    oklch(78% 0.04 230) 60%,
+    oklch(58% 0.05 230) 100%
+  );
+  box-shadow:
+    0 0 60px oklch(80% 0.1 230 / 0.4),
+    0 0 100px oklch(70% 0.12 250 / 0.2);
+  opacity: 0;
+  transform: translateY(-30px) scale(0.85);
+}
+
+.scenery--night .scenery__moon {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.scenery__moon-crater {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: oklch(58% 0.04 230 / 0.5);
+}
+
+/* ============================================================
+   星星
+   ============================================================ */
+.scenery__stars {
+  position: absolute;
+  inset: 0 0 50% 0;
+  opacity: 0;
+  transition: opacity 1s var(--ease);
+}
+
+.scenery--night .scenery__stars {
+  opacity: 1;
+}
+
+.scenery__star {
+  position: absolute;
+  width: var(--star-size, 2px);
+  height: var(--star-size, 2px);
+  border-radius: 50%;
+  background: oklch(98% 0.02 230);
+  box-shadow: 0 0 4px oklch(98% 0.05 230 / 0.8);
+  animation: twinkle 3.6s ease-in-out infinite;
+}
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+/* ============================================================
+   雾 / 云
+   ============================================================ */
+.scenery__mist {
+  position: absolute;
+  left: -20%;
+  width: 140%;
+  height: 100px;
+  background: radial-gradient(
+    ellipse at center,
+    oklch(95% 0.02 200 / 0.18) 0%,
+    transparent 60%
+  );
+  filter: blur(12px);
+  opacity: 0;
+  transition: opacity 1.2s var(--ease);
+}
+
+.scenery--day .scenery__mist {
+  opacity: 1;
+}
+
+.scenery__mist--a {
+  bottom: 35%;
+  animation: drift 28s ease-in-out infinite;
+}
+
+.scenery__mist--b {
+  bottom: 18%;
+  height: 80px;
+  animation: drift 36s ease-in-out infinite reverse;
+}
+
+@keyframes drift {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(40px); }
+}
+
+/* ============================================================
+   远景树影
+   ============================================================ */
+.scenery__trees {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 18%;
+  opacity: 0.7;
+  transition: color 1.2s var(--ease);
+}
+
+.scenery--night .scenery__trees {
+  color: oklch(8% 0.015 270);
+}
+
+.scenery--day .scenery__trees {
+  color: oklch(28% 0.07 140);
+}
+
+/* ============================================================
+   萤火虫(夜晚)
+   ============================================================ */
+.scenery__fireflies {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 1s var(--ease);
+}
+
+.scenery--night .scenery__fireflies {
+  opacity: 1;
+}
+
+.scenery__firefly {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: oklch(88% 0.18 95);
+  box-shadow:
+    0 0 6px oklch(85% 0.2 95 / 0.9),
+    0 0 14px oklch(80% 0.2 95 / 0.5);
+  animation: firefly 6s ease-in-out infinite;
+}
+
+@keyframes firefly {
+  0%, 100% { transform: translate(0, 0); opacity: 0.2; }
+  25% { transform: translate(40px, -20px); opacity: 1; }
+  50% { transform: translate(80px, 10px); opacity: 0.4; }
+  75% { transform: translate(40px, 30px); opacity: 0.8; }
+}

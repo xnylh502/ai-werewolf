@@ -1,0 +1,54 @@
+.gift-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 80;
+  overflow: visible;
+}
+
+/* 外层负责横向 X 轴位移 */
+.gift-container {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  animation: giftFlyX 1.0s linear forwards;
+  will-change: left;
+}
+
+/* 内层负责纵向 Y 轴位移（拱高）与旋转、缩放 */
+.gift-body {
+  font-size: 2.2rem;
+  line-height: 1;
+  animation: giftFlyY 1.0s cubic-bezier(0.25, 0.9, 0.45, 1) forwards;
+  will-change: top, transform;
+}
+
+@keyframes giftFlyX {
+  from {
+    left: var(--start-left);
+  }
+  to {
+    left: var(--end-left);
+  }
+}
+
+@keyframes giftFlyY {
+  0% {
+    top: var(--start-top);
+    transform: scale(0.6) rotate(0deg);
+  }
+  40% {
+    /* 拱高 150 像素 */
+    top: calc(var(--start-top) + (var(--end-top) - var(--start-top)) / 2 - 150px);
+    transform: scale(1.3) rotate(180deg);
+  }
+  100% {
+    top: var(--end-top);
+    transform: scale(0.8) rotate(360deg);
+  }
+}

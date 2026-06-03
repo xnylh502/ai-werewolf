@@ -1,0 +1,49 @@
+.role-icon {
+  display: block;
+  filter: drop-shadow(0 1px 2px oklch(0% 0 0 / 0.5));
+}
+
+.role-icon__shield {
+  stroke: oklch(0% 0 0 / 0.7);
+  stroke-width: 0.8;
+}
+
+.role-icon__fg {
+  stroke: currentColor;
+  fill: currentColor;
+}
+
+.role-icon--wolf .role-icon__shield {
+  fill: oklch(28% 0.16 25);
+}
+.role-icon--wolf {
+  color: oklch(88% 0.12 25);
+}
+
+.role-icon--seer .role-icon__shield {
+  fill: oklch(28% 0.12 230);
+}
+.role-icon--seer {
+  color: oklch(88% 0.12 230);
+}
+
+.role-icon--witch .role-icon__shield {
+  fill: oklch(28% 0.15 310);
+}
+.role-icon--witch {
+  color: oklch(88% 0.15 310);
+}
+
+.role-icon--hunter .role-icon__shield {
+  fill: oklch(28% 0.14 60);
+}
+.role-icon--hunter {
+  color: oklch(88% 0.14 60);
+}
+
+.role-icon--villager .role-icon__shield {
+  fill: oklch(28% 0.1 150);
+}
+.role-icon--villager {
+  color: oklch(88% 0.12 150);
+}

@@ -1,0 +1,240 @@
+.action-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: visible;
+}
+
+/* ============================================================
+   1. 投票箭头: 高亮极客虚线跑马灯
+   ============================================================ */
+.action-vote-line {
+  stroke: oklch(78% 0.15 190); /* 荧光青绿 */
+  stroke-width: 0.6;
+  stroke-dasharray: 1.5 0.8;
+  opacity: 0.9;
+  animation: voteDash 0.8s linear infinite;
+  filter: drop-shadow(0 0 2px oklch(78% 0.15 190 / 0.8));
+}
+
+@keyframes voteDash {
+  to {
+    stroke-dashoffset: -8;
+  }
+}
+
+/* ============================================================
+   2. 夜晚狼刀: 暴烈暗红血刃利刃波
+   ============================================================ */
+.action-wolf-line {
+  stroke: oklch(62% 0.25 25); /* 鲜血红 */
+  stroke-width: 0.95;
+  stroke-dasharray: 2.2 1.2;
+  opacity: 0.95;
+  animation: wolfDash 0.5s linear infinite;
+  filter: drop-shadow(0 0 3px oklch(62% 0.25 25 / 0.9));
+}
+
+@keyframes wolfDash {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.action-wolf-target {
+  fill: oklch(55% 0.22 25 / 0.15);
+  stroke: oklch(65% 0.25 25);
+  stroke-width: 0.6;
+  filter: drop-shadow(0 0 6px oklch(65% 0.25 25 / 0.8));
+  animation: wolfTargetPulse 1.2s cubic-bezier(0.25, 0.8, 0.25, 1) infinite;
+}
+
+@keyframes wolfTargetPulse {
+  0% {
+    r: 4;
+    opacity: 0.4;
+    stroke-width: 1.2;
+  }
+  50% {
+    opacity: 0.95;
+    stroke-width: 0.5;
+  }
+  100% {
+    r: 9;
+    opacity: 0;
+    stroke-width: 0.1;
+  }
+}
+
+/* ============================================================
+   3. 预言家查验: 金色全知之眼与双色荧光查验线
+   ============================================================ */
+.action-seer-line {
+  stroke-width: 0.55;
+  opacity: 0.95;
+  stroke-dasharray: 0.8 0.8;
+  animation: seerDash 1.0s linear infinite;
+}
+
+.action-seer-line.is-wolf {
+  stroke: oklch(65% 0.22 25); /* 查杀红色 */
+  filter: drop-shadow(0 0 2.5px oklch(65% 0.22 25 / 0.85));
+}
+
+.action-seer-line.is-good {
+  stroke: oklch(75% 0.18 200); /* 金水青蓝 */
+  filter: drop-shadow(0 0 2.5px oklch(75% 0.18 200 / 0.85));
+}
+
+@keyframes seerDash {
+  to {
+    stroke-dashoffset: -6;
+  }
+}
+
+.action-seer-eye {
+  animation: seerPulse 1.2s ease-in-out infinite alternate;
+}
+
+.action-seer-eye.is-wolf {
+  fill: oklch(60% 0.25 25 / 0.3);
+  stroke: oklch(75% 0.25 25);
+  stroke-width: 0.7;
+  filter: drop-shadow(0 0 6px oklch(75% 0.25 25));
+}
+
+.action-seer-eye.is-good {
+  fill: oklch(78% 0.15 190 / 0.3);
+  stroke: oklch(85% 0.2 190);
+  stroke-width: 0.7;
+  filter: drop-shadow(0 0 6px oklch(85% 0.2 190));
+}
+
+@keyframes seerPulse {
+  from {
+    r: 3.5;
+    opacity: 0.7;
+  }
+  to {
+    r: 5.5;
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+/* ============================================================
+   4. 女巫用药: 灵药荧光环与沸腾剧毒雾
+   ============================================================ */
+
+/* 解药: 绿色生机微粒扩散圈 */
+.action-witch-heal circle {
+  fill: oklch(68% 0.18 140 / 0.1);
+  stroke: oklch(78% 0.22 145);
+  stroke-width: 0.55;
+  filter: drop-shadow(0 0 5px oklch(78% 0.22 145));
+  animation: healWave 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+.action-witch-heal text {
+  fill: oklch(95% 0.1 145);
+  font-size: 5.5px;
+  font-weight: 800;
+  text-shadow: 0 0 4px oklch(78% 0.22 145);
+  text-anchor: middle;
+  alignment-baseline: middle;
+  animation: floatText 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes healWave {
+  0% {
+    r: 3;
+    opacity: 0.9;
+    stroke-width: 1.0;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    r: 10;
+    opacity: 0;
+    stroke-width: 0.1;
+  }
+}
+
+/* 毒药: 沸腾的洋红/魅紫色剧毒雾气 */
+.action-witch-poison circle {
+  fill: oklch(48% 0.22 315 / 0.45);
+  stroke: oklch(68% 0.25 315);
+  stroke-width: 0.6;
+  filter: drop-shadow(0 0 6px oklch(68% 0.25 315 / 0.9));
+  animation: poisonBoil 1.6s ease-in-out infinite;
+}
+
+.action-witch-poison text {
+  fill: oklch(98% 0.05 315);
+  font-size: 5px;
+  text-shadow: 0 0 4px oklch(68% 0.25 315);
+  text-anchor: middle;
+  alignment-baseline: middle;
+  animation: floatText 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes poisonBoil {
+  0%, 100% {
+    r: 5.2;
+    opacity: 0.8;
+    transform: translate(0, 0) scale(1);
+  }
+  33% {
+    transform: translate(0.3px, -0.3px) scale(1.05);
+  }
+  66% {
+    transform: translate(-0.3px, 0.3px) scale(0.98);
+  }
+  50% {
+    r: 7.2;
+    opacity: 1;
+  }
+}
+
+@keyframes floatText {
+  from { transform: translateY(0.2px); }
+  to { transform: translateY(-0.2px); }
+}
+
+/* ============================================================
+   5. 猎人开枪: 刺目白炽极光弹轨
+   ============================================================ */
+.action-hunter-line {
+  stroke: oklch(92% 0.08 70); /* 白炽微金 */
+  stroke-width: 0.95;
+  opacity: 0;
+  filter: 
+    drop-shadow(0 0 3px oklch(92% 0.15 70))
+    drop-shadow(0 0 8px oklch(85% 0.18 60 / 0.6));
+  animation: bulletLaser 1.5s cubic-bezier(0.19, 1, 0.22, 1) forwards;
+}
+
+@keyframes bulletLaser {
+  0% {
+    opacity: 0;
+    stroke-dasharray: 0 100;
+    stroke-width: 1.5;
+  }
+  10% {
+    opacity: 1;
+    stroke-dasharray: 100 0;
+    stroke-width: 1.5;
+  }
+  30% {
+    opacity: 1;
+    stroke-dasharray: 100 0;
+    stroke-width: 0.6; /* 强光退散，留下一道极细弹痕 */
+  }
+  100% {
+    opacity: 0;
+    stroke-dasharray: 100 0;
+    stroke-width: 0.1;
+  }
+}
