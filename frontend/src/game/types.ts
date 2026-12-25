@@ -1,40 +1,64 @@
-// 7 人狼人杀核心类型定义。
-// 状态都是不可变的:engine 的 step 函数永远返回新 GameState,UI 直接订阅最新快照。
+// 狼人杀核心类型定义。
+// 所有状态均为不可变快照：engine / night / day 的转换函数只返回新 GameState。
 
-export type Role = 'wolf' | 'villager' | 'seer' | 'witch' | 'hunter' | 'guard' | 'idiot' | 'demon_hunter';
+export type Role =
+  | 'wolf'
+  | 'villager'
+  | 'seer'
+  | 'witch'
+  | 'hunter'
+  | 'guard'
+  | 'idiot'
+  | 'demon_hunter';
 
 export type Side = 'wolf' | 'good';
 
-export type DeathReason = 'wolf_kill' | 'witch_poison' | 'vote_out' | 'hunter_shot' | 'disconnect' | 'demon_hunter_hunt' | 'demon_hunter_backfire';
+export type DeathReason =
+  | 'wolf_kill'
+  | 'witch_poison'
+  | 'vote_out'
+  | 'hunter_shot'
+  | 'disconnect'
+  | 'demon_hunter_hunt'
+  | 'demon_hunter_backfire';
 
 export interface Personality {
-  /** 显示用的标签,例如 "暴躁老哥" */
+  /** 可选风格倾向名（默认不启用，让模型以原生状态参与） */
   name: string;
-  /** 一两句话描述,会塞进 system prompt */
+  /** 极克制的倾向说明 */
   desc: string;
 }
 
+export interface GameOptions {
+  /** 第一夜前是否开启“初临圆桌”破冰环节（让素不相识的玩家先自然认识一下） */
+  enableFirstMeet: boolean;
+  /** 是否开启第一天警长竞选 */
+  enableSheriff: boolean;
+  /** 玩家出局后是否向全场公开其真实身份（默认 false，标准暗牌推理） */
+  revealRoleOnDeath: boolean;
+}
+
 export interface Player {
-  id: number; // 1..N,即"几号位"
+  id: number; // 1..N，即座位号
   role: Role;
   alive: boolean;
   deathReason?: DeathReason;
-  deathDay?: number; // 在第几天死的(0 = 第一晚)
+  deathDay?: number; // 死讯公布所在的天数（第 1 天早晨 = 1）
 
-  /** 随机分配的性格,影响 AI 的语气和发言风格(不影响游戏机制) */
+  /** 可选性格倾向，默认 undefined（保持模型原生本色） */
   personality?: Personality;
 
   // 女巫专属
   witchHealUsed?: boolean;
   witchPoisonUsed?: boolean;
 
-  // 猎人专属:被女巫毒死时无法开枪
+  // 猎人专属：被女巫毒死时无法开枪
   hunterCanShoot?: boolean;
 
-  // 守卫专属:记录前一晚守护的目标(不能连续两晚守护同一个人)
+  // 守卫专属：上一晚守护的目标（不能连续两晚守同一人）
   lastGuardedTargetId?: number | null;
 
-  // 白痴专属:记录是否已经翻牌免死，失去投票权
+  // 白痴专属：翻牌免死后失去投票权但保留发言权
   idiotRevealed?: boolean;
 
   // 警长专属
@@ -42,22 +66,23 @@ export interface Player {
 }
 
 export type Phase =
-  | 'lobby' // 还没开始
-  | 'night_wolf' // 狼人讨论 + 刀人
-  | 'night_seer' // 预言家查验
-  | 'night_guard' // 新增: 守卫守护
-  | 'night_witch' // 女巫决策
-  | 'night_demon_hunter' // 新增: 猎魔人行动
-  | 'day_announce' // 公布昨夜死讯
-  | 'day_last_words_night' // 昨夜死者遗言
-  | 'day_sheriff_decide' // 警长竞选意愿表态
-  | 'day_sheriff_speech' // 警长竞选人发言
-  | 'day_sheriff_vote' // 警长竞选公投
-  | 'day_sheriff_assign' // 已死警长移交/撕毁警徽
-  | 'day_speech' // 白天自由发言(轮流)
-  | 'day_vote' // 白天投票
-  | 'day_pk_speech' // 平票 PK 候选人再发言
-  | 'day_vote_pk' // 平票 PK 再投票
+  | 'lobby'
+  | 'day_intro' // 开局初临圆桌破冰
+  | 'night_wolf' // 夜晚：狼人密谈 + 确认目标
+  | 'night_seer' // 夜晚：预言家查验
+  | 'night_guard' // 夜晚：守卫守护
+  | 'night_witch' // 夜晚：女巫决策
+  | 'night_demon_hunter' // 夜晚：猎魔人行动
+  | 'day_sheriff_decide' // 第一天公布死讯前：警长竞选表态
+  | 'day_sheriff_speech' // 警长竞选发言
+  | 'day_sheriff_vote' // 警徽公投
+  | 'day_announce' // 公布昨夜结果
+  | 'day_last_words_night' // 首夜死者遗言
+  | 'day_sheriff_assign' // 已出局警长移交/撕毁警徽
+  | 'day_speech' // 白天自由发言
+  | 'day_vote' // 白天放逐投票（同时暗投）
+  | 'day_pk_speech' // 平票 PK 发言
+  | 'day_vote_pk' // 平票 PK 投票
   | 'day_last_words_vote' // 被投出者遗言
   | 'day_hunter_shoot' // 猎人开枪
   | 'game_over';
@@ -75,7 +100,7 @@ export interface PublicEvent {
     | 'last_words'
     | 'hunter_shot'
     | 'game_over';
-  text: string; // 给所有 AI 共享的公开台词
+  text: string;
   speakerId?: number;
   targetId?: number;
   meta?: Record<string, unknown>;
@@ -85,52 +110,86 @@ export interface PrivateThought {
   day: number;
   phase: Phase;
   playerId: number;
-  thinking: string; // AI 的私密思考
-  action?: string; // 这次动作摘要(如 "投票 3 号" / "刀杀 5 号")
+  thinking: string;
+  action?: string;
+}
+
+export interface WolfChatEntry {
+  day: number; // 第几夜（0 = 第一晚）
+  wolfId: number;
+  text: string;
+}
+
+export interface SeerCheckEntry {
+  day: number;
+  targetId: number;
+  isWolf: boolean;
+}
+
+export interface WitchActionEntry {
+  day: number;
+  action: 'heal' | 'poison' | 'pass';
+  targetId?: number;
+}
+
+export interface GuardActionEntry {
+  day: number;
+  targetId: number | null;
+}
+
+export interface DemonHunterEntry {
+  day: number;
+  targetId: number | null;
+  outcome: 'killed_wolf' | 'backfire' | 'pass';
+}
+
+export interface RoleRecords {
+  wolfChat: WolfChatEntry[];
+  seerChecks: SeerCheckEntry[];
+  witchActions: WitchActionEntry[];
+  guardActions: GuardActionEntry[];
+  demonHunterActions: DemonHunterEntry[];
 }
 
 export interface GameState {
-  day: number; // 第几个白天(0 表示还没到第一天白天)
+  day: number; // 第几天（0 = 开局/第一夜，1 = 第一天白天）
   phase: Phase;
+  options: GameOptions;
   players: Player[];
   publicLog: PublicEvent[];
-  privateLog: PrivateThought[]; // 上帝视角才看得见
-  sheriffId?: number; // 当前警长玩家ID
+  privateLog: PrivateThought[];
+  records: RoleRecords;
+  sheriffId?: number;
 
-  // 当前夜晚的临时状态(进入白天会被结算掉)
+  // 当前夜晚临时状态
   night: {
     wolfKillTargetId?: number;
     witchSavedTonight: boolean;
     witchPoisonTargetId?: number;
     seerCheckedId?: number;
     seerCheckedIsWolf?: boolean;
-    guardTargetId?: number; // 新增: 守卫当晚守护的目标
-    
-    // 猎魔人当晚临时状态
-    demonHunterTargetId?: number; // 猎魔人当晚狩猎的目标ID
-    demonHunterImmune?: boolean;  // 猎魔人当晚是否成功触发免刀护盾
+    guardTargetId?: number;
+    demonHunterTargetId?: number;
+    demonHunterImmune?: boolean;
+    /** 第一天警长竞选期间暂存昨夜死亡结算结果，竞选结束后统一公布 */
+    pendingDeaths?: Record<number, DeathReason>;
   };
 
-  // 当前白天的临时状态
+  // 当前白天临时状态
   day_state: {
-    speechOrder: number[]; // 还没发言的玩家(按顺序)
-    speeches: Record<number, string>; // playerId -> 公开发言内容
-    votes: Record<number, number | null>; // voter -> target(null = 弃票)
-    pkCandidates?: number[]; // 平票 PK 的候选人
-    pendingHunterShooterId?: number; // 即将开枪的猎人 id
-    pendingHunterContext?: 'night' | 'vote'; // 猎人开枪是因为夜里死还是被投出
-    
-    // 艾特插话表决机制状态定义
-    replyCountToday?: number; // 今天已用艾特插话回复额度 (上限3)
-    pendingReplyId?: number;  // 当前被艾特的玩家 ID
-    pendingReplyStep?: 'decide' | 'vote' | 'speech'; // 插话子步骤
-    replyVotes?: Record<number, boolean>; // 各玩家表决票记录 (voter -> approve)
+    speechOrder: number[];
+    speeches: Record<number, string>;
+    votes: Record<number, number | null>;
+    pkCandidates?: number[];
+    pendingExecuteId?: number; // 等待遗言的被放逐玩家
+    pendingHunterShooterId?: number;
+    pendingHunterContext?: 'night' | 'vote';
 
-    // 警长选举与指定发言顺序状态定义
-    sheriffCandidates?: number[]; // 上警参选者列表
-    sheriffVotes?: Record<number, number | null>; // 警徽选举投票记录 (voter -> candidate)
-    sheriffDecidedOrder?: 'clockwise' | 'counter'; // 警长决定的发言顺序：顺时针/逆时针
-    pendingSheriffRecoverPhase?: Phase; // 警徽交接完毕后恢复的阶段
+    // 警长流程状态
+    sheriffCandidates?: number[];
+    sheriffVotes?: Record<number, number | null>;
+    sheriffDecidedOrder?: 'clockwise' | 'counter';
+    pendingSheriffRecoverPhase?: Phase;
   };
 
   winner?: Side;
@@ -148,25 +207,26 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export const PHASE_LABEL: Record<Phase, string> = {
-  lobby: '准备中',
-  night_wolf: '夜晚 · 狼人行动',
-  night_seer: '夜晚 · 预言家查验',
-  night_guard: '夜晚 · 守卫守护',
-  night_witch: '夜晚 · 女巫决策',
-  night_demon_hunter: '夜晚 · 猎魔人行动',
-  day_announce: '白天 · 公布死讯',
-  day_last_words_night: '白天 · 昨夜遗言',
-  day_sheriff_decide: '白天 · 竞选警长表态',
-  day_sheriff_speech: '白天 · 警长竞选宣言',
-  day_sheriff_vote: '白天 · 警徽选举投票',
-  day_sheriff_assign: '白天 · 警徽交接',
-  day_speech: '白天 · 自由发言',
-  day_vote: '白天 · 投票',
-  day_pk_speech: '白天 · PK 发言',
-  day_vote_pk: '白天 · 平票 PK',
-  day_last_words_vote: '白天 · 放逐遗言',
-  day_hunter_shoot: '白天 · 猎人开枪',
-  game_over: '游戏结束',
+  lobby: '入座准备',
+  day_intro: '初临圆桌',
+  night_wolf: '深夜 · 狼人低语',
+  night_seer: '深夜 · 预言家查验',
+  night_guard: '深夜 · 守卫守护',
+  night_witch: '深夜 · 女巫抉择',
+  night_demon_hunter: '深夜 · 猎魔人行动',
+  day_sheriff_decide: '晨间 · 警长参选',
+  day_sheriff_speech: '晨间 · 竞选发言',
+  day_sheriff_vote: '晨间 · 警徽投票',
+  day_announce: '破晓 · 昨夜消息',
+  day_last_words_night: '破晓 · 昨夜遗言',
+  day_sheriff_assign: '警徽交接',
+  day_speech: '白昼 · 轮流讨论',
+  day_vote: '白昼 · 放逐投票',
+  day_pk_speech: '平票 · 再次申辩',
+  day_vote_pk: '平票 · 再次投票',
+  day_last_words_vote: '放逐 · 最后的话',
+  day_hunter_shoot: '猎人开枪',
+  game_over: '终局落幕',
 };
 
 export const ROLE_SIDE: Record<Role, Side> = {
@@ -179,3 +239,12 @@ export const ROLE_SIDE: Record<Role, Side> = {
   idiot: 'good',
   demon_hunter: 'good',
 };
+
+export const GOD_ROLES: ReadonlySet<Role> = new Set([
+  'seer',
+  'witch',
+  'hunter',
+  'guard',
+  'idiot',
+  'demon_hunter',
+]);

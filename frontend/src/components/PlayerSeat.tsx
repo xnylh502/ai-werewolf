@@ -1,38 +1,35 @@
-import { memo, useState, useEffect } from 'react';
+import { memo } from 'react';
 import type { CSSProperties } from 'react';
 import type { Player, PrivateThought } from '../game/types';
 import { ROLE_LABEL } from '../game/types';
 import { Avatar } from './Avatar';
 import { RoleIcon } from './RoleIcon';
 import './PlayerSeat.css';
-import './RoleIcon.css';
 
 interface Props {
   player: Player;
   latestThought?: PrivateThought;
   godMode: boolean;
+  revealRoleOnDeath: boolean;
   showBubble: boolean;
+  compact?: boolean;
   speaking: boolean;
   thinking: boolean;
-  marked: boolean; // 上帝视角:被狼人锁定但还没宣告
-  voteTargetId?: number; // 这一轮投了谁(用于显示连线 / 标签)
-  voteCount?: number; // 本轮被投了几票(用于头上显示)
-  presetLabel?: string; // 该座位当前挂的 LLM 预设名(没有 = Mock)
+  marked: boolean; // 上帝视角：当晚被狼人锁定
+  voteTargetId?: number;
+  voteCount?: number; // 支持 1.5 警长票权
+  presetLabel?: string;
   style?: CSSProperties;
   onClick?: (playerId: number) => void;
-  isHoldingUmbrella?: boolean;
-  weather?: 'sunny' | 'rainy';
-  whisper?: { text: string; thinking: string };
-  flowerCount?: number;
-  eggCount?: number;
-  hitEffect?: 'flower' | 'egg' | null;
 }
 
 export const PlayerSeat = memo(function PlayerSeat({
   player,
   latestThought,
   godMode,
+  revealRoleOnDeath,
   showBubble,
+  compact = false,
   speaking,
   thinking,
   marked,
@@ -41,35 +38,16 @@ export const PlayerSeat = memo(function PlayerSeat({
   presetLabel,
   style,
   onClick,
-  isHoldingUmbrella,
-  weather,
-  whisper,
-  flowerCount,
-  eggCount,
-  hitEffect,
 }: Props) {
-  // 是否公开角色:死亡了所有人都能看,活着只有上帝能看
-  const roleRevealed = !player.alive || godMode;
-  const roleClass = `seat--${player.role}`;
-
-  const [thoughtVisible, setThoughtVisible] = useState(false);
-  useEffect(() => {
-    if (latestThought) {
-      setThoughtVisible(true);
-      const timer = setTimeout(() => {
-        setThoughtVisible(false);
-      }, 10000); // 10秒后自动淡出消失
-      return () => clearTimeout(timer);
-    } else {
-      setThoughtVisible(false);
-    }
-  }, [latestThought]);
+  const roleRevealed =
+    godMode || (!player.alive && revealRoleOnDeath) || Boolean(player.idiotRevealed);
+  const avatarSize = compact ? 58 : 72;
 
   return (
     <div
       className={[
         'seat',
-        roleClass,
+        compact ? 'seat--compact' : '',
         player.alive ? '' : 'seat--dead',
         speaking ? 'seat--speaking' : '',
         thinking ? 'seat--thinking' : '',
@@ -80,6 +58,7 @@ export const PlayerSeat = memo(function PlayerSeat({
       style={style}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
+      aria-label={`${player.id} 号玩家${player.alive ? '' : '（已出局）'}`}
       onClick={onClick ? () => onClick(player.id) : undefined}
       onKeyDown={
         onClick
@@ -92,114 +71,102 @@ export const PlayerSeat = memo(function PlayerSeat({
           : undefined
       }
     >
-      <div className={`seat__avatar-wrap ${!player.alive ? 'seat__avatar-wrap--flipped' : ''}`}>
-        {/* 正面:玩家头像 */}
-        <div className="seat__face seat__face--front">
-          {thinking && player.alive && <div className="seat__thinking-glow" />}
-          <Avatar seatId={player.id} size={84} dim={false} />
-          <div className="seat__id">{player.id}</div>
-          {godMode && player.alive && (
-            <div className="seat__role-badge">
-              <RoleIcon role={player.role} size={28} />
-            </div>
-          )}
-          {marked && player.alive && (
-            <div className="seat__marked" title="今晚被狼人锁定">🩸</div>
-          )}
+      <div className="seat__token-wrap">
+        <div className={`seat__medallion ${!player.alive ? 'seat__medallion--flipped' : ''}`}>
+          {/* 正面：精雕座位徽章 */}
+          <div className="seat__face seat__face--front">
+            <Avatar seatId={player.id} size={avatarSize} dim={false} />
+            {roleRevealed && player.alive && (
+              <div className="seat__role-emblem" title={ROLE_LABEL[player.role]}>
+                <RoleIcon role={player.role} size={compact ? 22 : 26} />
+              </div>
+            )}
+            {marked && player.alive && (
+              <span className="seat__wolf-mark" title="今夜狼人目标" />
+            )}
+          </div>
+
+          {/* 背面：出局覆面（暗牌模式下仅显示已出局，明牌/上帝模式下翻出身份纹章） */}
+          <div className={`seat__face seat__face--back ${roleRevealed ? `role-${player.role}` : ''}`}>
+            {roleRevealed ? (
+              <>
+                <RoleIcon role={player.role} size={compact ? 30 : 36} />
+                <span className="seat__back-role">{ROLE_LABEL[player.role]}</span>
+              </>
+            ) : (
+              <>
+                <span className="seat__back-num">{player.id}</span>
+                <span className="seat__back-out">已出局</span>
+              </>
+            )}
+          </div>
         </div>
 
-        {/* 背面:身份卡(死亡时翻出) */}
-        <div className={`seat__face seat__face--back role-${player.role}`}>
-          <RoleIcon role={player.role} size={56} />
-          <div className="seat__back-label">{ROLE_LABEL[player.role]}</div>
-          <div className="seat__back-id">{player.id} 号</div>
-        </div>
+        {/* 柔和的发言 / 思考呼吸环 */}
+        {speaking && <span className="seat__halo seat__halo--speaking" />}
+        {thinking && player.alive && <span className="seat__halo seat__halo--thinking" />}
 
-        {speaking && <div className="seat__pulse" />}
-        {thinking && player.alive && <div className="seat__thinking-pulse" />}
+        {/* 警长印记 */}
+        {player.isSheriff && player.alive && (
+          <span className="seat__sheriff" title="现任警长（1.5 票）">
+            警
+          </span>
+        )}
+
+        {/* 白痴翻牌免死印记 */}
+        {player.idiotRevealed && player.alive && (
+          <span className="seat__idiot-tag" title="白痴已翻牌，无投票权">
+            免
+          </span>
+        )}
+
+        {/* 本轮得票计数 */}
+        {voteCount !== undefined && voteCount > 0 && (
+          <span className="seat__vote-count" title={`当前收到 ${voteCount} 票`}>
+            {Number.isInteger(voteCount) ? voteCount : voteCount.toFixed(1)}
+          </span>
+        )}
       </div>
 
-      {player.isSheriff && (
-        <div className="seat__sheriff-badge" title="本局警长">🎖️</div>
-      )}
-
-      {weather === 'rainy' && player.alive && isHoldingUmbrella && (
-        <div className="seat__umbrella" title="已撑伞挡雨">🌂</div>
-      )}
-
-      {/* 鲜花 / 鸡蛋 累计角标 */}
-      {flowerCount !== undefined && flowerCount > 0 && (
-        <div className="seat__gift-badge seat__gift-badge--flower" title={`收到了 ${flowerCount} 朵鲜花`}>
-          🌹 <span className="seat__gift-count">{flowerCount}</span>
-        </div>
-      )}
-      {eggCount !== undefined && eggCount > 0 && (
-        <div className="seat__gift-badge seat__gift-badge--egg" title={`被砸了 ${eggCount} 个臭鸡蛋`}>
-          🥚 <span className="seat__gift-count">{eggCount}</span>
-        </div>
-      )}
-
-      {/* 被击中的特效叠加图层 */}
-      {hitEffect === 'egg' && (
-        <div className="seat__hit-egg-overlay">
-          <div className="egg-splat">🍳</div>
-          <div className="egg-drip" />
-        </div>
-      )}
-      {hitEffect === 'flower' && (
-        <div className="seat__hit-flower-overlay">
-          <div className="flower-petal petal-1">🌸</div>
-          <div className="flower-petal petal-2">🌸</div>
-          <div className="flower-petal petal-3">🌸</div>
-        </div>
-      )}
-
+      {/* 底部名牌 */}
       <div className="seat__plate">
-        <span className="seat__name">{player.id} 号</span>
+        <span className="seat__label">{player.id} 号</span>
         {roleRevealed && (
-          <span className={`seat__role role-${player.role}`}>
+          <span className={`seat__role-text role-${player.role}`}>
             {ROLE_LABEL[player.role]}
           </span>
         )}
       </div>
 
+      {/* 驱动模型名（简洁弱化展示） */}
       {presetLabel && (
-        <div
-          className={`seat__preset ${!player.alive ? 'seat__preset--offline' : ''}`}
-          title={!player.alive ? 'AI 已离线' : `由 ${presetLabel} 驱动`}
-        >
-          {!player.alive ? '已离线' : presetLabel}
+        <div className="seat__model" title={presetLabel}>
+          {presetLabel}
         </div>
       )}
 
+      {/* 女巫药剂状态（仅上帝视角可见） */}
       {godMode && player.role === 'witch' && player.alive && (
-        <div className="seat__witch-badges">
-          <span className={`witch-badge ${player.witchHealUsed ? 'used' : ''}`}>解</span>
-          <span className={`witch-badge ${player.witchPoisonUsed ? 'used' : ''}`}>毒</span>
+        <div className="seat__potions" title="女巫药剂剩余状态">
+          <span className={`seat__potion ${player.witchHealUsed ? 'is-used' : 'is-heal'}`}>
+            解
+          </span>
+          <span className={`seat__potion ${player.witchPoisonUsed ? 'is-used' : 'is-poison'}`}>
+            毒
+          </span>
         </div>
       )}
 
+      {/* 本轮投票指向 */}
       {voteTargetId !== undefined && player.alive && (
-        <div className="seat__vote-tag">→ {voteTargetId}</div>
+        <div className="seat__vote-arrow">→ {voteTargetId} 号</div>
       )}
 
-      {voteCount !== undefined && voteCount > 0 && (
-        <div className="seat__vote-count" title={`收到 ${voteCount} 票`}>
-          {voteCount}
-        </div>
-      )}
-
-      {godMode && showBubble && latestThought && thoughtVisible && (
-        <div className="seat__thought">
-          <div className="seat__thought-action">{latestThought.action}</div>
-          <div className="seat__thought-text">{latestThought.thinking}</div>
-        </div>
-      )}
-
-      {whisper && whisper.text && player.alive && (
-        <div className="seat__whisper" title={godMode ? `脑中嘀咕: ${whisper.thinking}` : undefined}>
-          <span className="seat__whisper-dot">💬</span>
-          <span className="seat__whisper-text">{whisper.text}</span>
+      {/* 可选：上帝视角思考摘要小签 */}
+      {godMode && showBubble && latestThought && player.alive && (
+        <div className="seat__note">
+          {latestThought.action && <div className="seat__note-act">{latestThought.action}</div>}
+          <div className="seat__note-body">{latestThought.thinking}</div>
         </div>
       )}
     </div>

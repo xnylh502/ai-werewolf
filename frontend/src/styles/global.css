@@ -1,40 +1,83 @@
+/* ============================================================
+   圆桌 · AI 狼人杀 — 设计系统
+   美学方向：烛光剧场 × 实木圆桌 × 纸墨手记（暖调暗色与晨光柔和过渡，零霓虹紫）
+   ============================================================ */
+
 :root {
-  --bg: oklch(16% 0.01 270);
-  --bg-elev: oklch(20% 0.015 270);
-  --bg-card: oklch(23% 0.018 270);
-  --border: oklch(30% 0.02 270);
-  --border-soft: oklch(26% 0.015 270);
-  --text: oklch(96% 0 0);
-  --text-dim: oklch(70% 0.01 270);
-  --text-mute: oklch(50% 0.01 270);
+  /* 基础材质表面（暖炭木色，绝非冰冷蓝灰或紫黑） */
+  --bg-deep: hsl(28 14% 7%);
+  --bg-base: hsl(28 13% 10%);
+  --bg-elev: hsl(29 12% 14%);
+  --bg-card: hsl(30 12% 17%);
+  --bg-hover: hsl(30 13% 21%);
 
-  --wolf: oklch(62% 0.22 25);
-  --seer: oklch(72% 0.18 230);
-  --witch: oklch(68% 0.2 310);
-  --hunter: oklch(72% 0.17 60);
-  --villager: oklch(70% 0.12 150);
-  --guard: oklch(70% 0.14 200);
-  --idiot: oklch(75% 0.16 80);
-  --dead: oklch(40% 0.01 270);
+  /* 细微边框与分割线 */
+  --border: hsla(38 28% 85% / 0.12);
+  --border-strong: hsla(38 28% 85% / 0.22);
+  --border-soft: hsla(38 28% 85% / 0.06);
 
-  --accent: oklch(78% 0.18 200);
-  --accent-soft: oklch(78% 0.18 200 / 0.15);
+  /* 墨色与羊皮纸文字层级 */
+  --text: hsl(38 30% 91%);
+  --text-sec: hsl(35 16% 72%);
+  --text-mute: hsl(32 11% 50%);
 
-  --radius: 10px;
-  --radius-sm: 6px;
-  --shadow-lg: 0 20px 40px -20px oklch(0% 0 0 / 0.6);
+  /* 温润黄铜主强调色 */
+  --accent: hsl(36 62% 60%);
+  --accent-bright: hsl(38 72% 68%);
+  --accent-soft: hsla(36 62% 60% / 0.14);
+  --accent-subtle: hsla(36 62% 60% / 0.07);
 
-  --duration: 220ms;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* 角色色（低饱和油画与矿石色调，优雅克制、绝不刺眼） */
+  --wolf: hsl(8 58% 55%);
+  --wolf-soft: hsla(8 58% 55% / 0.16);
+  --seer: hsl(198 46% 58%);
+  --seer-soft: hsla(198 46% 58% / 0.16);
+  --witch: hsl(158 38% 50%);
+  --witch-soft: hsla(158 38% 50% / 0.16);
+  --hunter: hsl(32 62% 56%);
+  --hunter-soft: hsla(32 62% 56% / 0.16);
+  --guard: hsl(178 36% 50%);
+  --guard-soft: hsla(178 36% 50% / 0.16);
+  --idiot: hsl(44 58% 58%);
+  --idiot-soft: hsla(44 58% 58% / 0.16);
+  --demon_hunter: hsl(18 54% 54%);
+  --demon_hunter-soft: hsla(18 54% 54% / 0.16);
+  --villager: hsl(98 22% 56%);
+  --villager-soft: hsla(98 22% 56% / 0.15);
+  --dead: hsl(30 8% 40%);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+  /* 语义状态 */
+  --ok: hsl(146 42% 52%);
+  --warn: hsl(36 74% 58%);
+  --danger: hsl(8 64% 58%);
+
+  /* 空间与圆角 */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+
+  /* 阴影与层次 */
+  --shadow-sm: 0 4px 14px hsla(24 30% 2% / 0.32);
+  --shadow-md: 0 12px 32px -8px hsla(24 30% 2% / 0.55);
+  --shadow-lg: 0 24px 60px -16px hsla(24 30% 2% / 0.72);
+
+  /* 动效 */
+  --duration: 240ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 排版 */
+  --font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
+  --font-sans: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC',
     'Microsoft YaHei', system-ui, sans-serif;
-  --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
 
   color-scheme: dark;
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -43,57 +86,106 @@ body,
 #root {
   margin: 0;
   height: 100%;
-  background: var(--bg);
+  background: var(--bg-deep);
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 
 button {
-  font: inherit;
-  color: inherit;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
   background: var(--bg-elev);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 0.5rem 0.9rem;
+  padding: 0.48rem 0.9rem;
   cursor: pointer;
-  transition: background var(--duration) var(--ease),
-    border-color var(--duration) var(--ease);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition:
+    background var(--duration) var(--ease),
+    border-color var(--duration) var(--ease),
+    color var(--duration) var(--ease),
+    transform 140ms var(--ease);
 }
 
 button:hover:not(:disabled) {
-  background: var(--bg-card);
-  border-color: var(--accent);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 button:disabled {
-  opacity: 0.4;
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
 button.primary {
   background: var(--accent);
-  color: oklch(15% 0 0);
-  border-color: var(--accent);
+  color: hsl(28 24% 10%);
+  border-color: transparent;
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: oklch(82% 0.18 200);
+  background: var(--accent-bright);
+  border-color: transparent;
+}
+
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-sec);
+}
+
+button.ghost:hover:not(:disabled) {
+  background: hsla(38 28% 85% / 0.07);
+  color: var(--text);
+}
+
+button.danger {
+  color: var(--danger);
+  border-color: hsla(8 64% 58% / 0.3);
+  background: hsla(8 64% 58% / 0.08);
+}
+
+button.danger:hover:not(:disabled) {
+  background: hsla(8 64% 58% / 0.16);
+  border-color: hsla(8 64% 58% / 0.5);
 }
 
 input,
 select,
 textarea {
-  font: inherit;
-  color: inherit;
-  background: var(--bg);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  color: var(--text);
+  background: var(--bg-deep);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-xs);
+  padding: 0.5rem 0.72rem;
   width: 100%;
+  transition: border-color var(--duration) var(--ease), background var(--duration) var(--ease);
 }
 
 input:focus,
@@ -101,16 +193,46 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--accent);
+  background: hsl(28 14% 9%);
 }
 
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+input[type='range'] {
+  padding: 0;
+  background: transparent;
+  border: none;
+  accent-color: var(--accent);
+}
+
+/* 角色文本色工具类 */
+.role-wolf { color: var(--wolf); }
+.role-seer { color: var(--seer); }
+.role-witch { color: var(--witch); }
+.role-hunter { color: var(--hunter); }
+.role-guard { color: var(--guard); }
+.role-idiot { color: var(--idiot); }
+.role-demon_hunter { color: var(--demon_hunter); }
+.role-villager { color: var(--villager); }
+
+/* 极简滚动条 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 4px;
+  background: hsla(38 24% 80% / 0.16);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsla(38 24% 80% / 0.28);
 }
 
 ::-webkit-scrollbar-track {

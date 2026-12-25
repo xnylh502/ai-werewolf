@@ -1,47 +1,38 @@
-// 单个 AI 玩家的 Agent。负责拼装 prompt、调 LLM、校验+重试。
-//
-// 关键变化:
-//   - 每次 ask 都走 validated 路径:LLM 输出 → 解析 JSON → 跑 validator → 不合规则重试
-//   - 重试时把"上一次为什么不对"塞进 user prompt,让 AI 改
-//   - 校验失败/重试都会 push 进 ctx.validationLog,上帝视角可以看到 AI 翻车了几次
-//   - mock 模式仍然走 mock 返回,不校验
+// 单个 AI 玩家的 Agent。
+// 核心改进：
+// 1. 彻底移除误杀神职报信息的 LEAK_PATTERNS，不再强行篡改预言家/女巫/守卫发言
+// 2. 向 AI 提供结构化、零剧透的场上信息（遵守 revealRoleOnDeath 开关）
+// 3. 狼人真实共享 state.records.wolfChat 密谈；神职准确拿到查验/药剂/守护/狩猎清单
+// 4. 保留原生思维链（reasoning_content），零多余表演指令
 
-import type { GameState, Phase, Player, PublicEvent } from '../game/types';
+import type { GameState, Phase, Player } from '../game/types';
 import { ROLE_LABEL } from '../game/types';
-import { chat, chatStream, parseJsonLoose, type LLMConfig } from './llm';
-import { buildSystemPrompt, buildPhaseHint, SCHEMA } from './prompts';
-import { renderSceneFromPOV } from './scene';
-import { aliveIds } from '../game/rules';
+import { chatStream, parseJsonLoose, type LLMConfig } from './llm';
+import { buildPhaseHint, buildSystemPrompt, SCHEMA } from './prompts';
 import {
-  validateWolfDiscuss,
-  validateWolfDecide,
+  validateDemonHunter,
+  validateGuard,
+  validateHunterShoot,
+  validateLastWords,
   validateSeer,
-  validateWitch,
+  validateSheriffAssign,
+  validateSheriffDecide,
+  validateSheriffOrder,
+  validateSheriffVote,
   validateSpeech,
   validateVote,
-  validateLastWords,
-  validateHunterShoot,
-  validateGuard,
-  validateReplyDecide,
-  validateReplyVote,
-  validateDemonHunter,
-  validateSheriffDecide,
-  validateSheriffSpeech,
-  validateSheriffVote,
-  validateSheriffAssign,
-  validateSheriffOrder,
-  type Validation,
-  type WitchValidateExtra,
-  type VoteValidateExtra,
+  validateWitch,
+  validateWolfDecide,
+  validateWolfDiscuss,
   type GuardValidateExtra,
   type SheriffVoteValidateExtra,
+  type Validation,
+  type VoteValidateExtra,
+  type WitchValidateExtra,
 } from './validators';
 
-const MAX_RETRIES = 2;
-
-// 不限制 AI 的思考和发言长度 —— 给一个极宽松的上限,基本等于"想多久想多久、吐多长吐多长"。
-// (单回合再深的推理 + 再长的发言也远用不到 16000;这个值只是兜底防止极端无限生成。)
-const TOKEN_CEILING = 16000;
+const MAX_VALIDATION_RETRIES = 2;
+const TOKEN_CEILING = 12000;
 
 export interface ValidationFailure {
   playerId: number;
@@ -51,7 +42,6 @@ export interface ValidationFailure {
   rawOutput?: string;
 }
 
-/** 流式回调里的事件类型 */
 export type StreamEvent =
   | { type: 'start'; playerId: number; phase: Phase }
   | { type: 'reasoning'; playerId: number; delta: string }
@@ -61,593 +51,408 @@ export type StreamEvent =
 export interface AgentContext {
   state: GameState;
   self: Player;
-  llm: LLMConfig | null; // null 时走 mock
-  /** 可选:校验失败时回调,orchestrator 可以记录到 game state 里给 god view 看 */
+  llm: LLMConfig | null;
   onValidationFail?: (fail: ValidationFailure) => void;
-  /** 可选:流式输出每一帧都通过这个回调出来 — 用于"实时脱口"显示 */
   onStream?: (ev: StreamEvent) => void;
-  /**
-   * 可选:文字"感知层"快照(天气/礼物/邻居/投票形势)。
-   * 由 App.tsx 在调 advanceOneStep 时拼装好传下来。
-   * 让纯文字 LLM 也能"看见"游戏世界。
-   */
-  ambient?: import('./scene').AmbientSnapshot;
 }
 
 // ============================================================
-// 公开历史(AI 视角看到的)
+// 1. 场上公开状态（严格遵守暗牌/明牌规则，绝不泄露未公开身份或死因）
 // ============================================================
-// 公开日志只保留最近 RECENT_PUBLIC_LIMIT 条;更早的折叠成一行摘要。
-// 这是"输入侧"的裁剪 —— 只裁 AI 读到的历史长度,不影响 AI 输出多长(那个不限制)。
-// 目的是防止后期上下文撑爆模型窗口导致报错。给得很宽松(约覆盖 3~4 个完整白天)。
-const RECENT_PUBLIC_LIMIT = 50;
+function renderTableStatus(state: GameState, self: Player): string {
+  const total = state.players.length;
+  const leftId = ((self.id - 2 + total) % total) + 1;
+  const rightId = (self.id % total) + 1;
 
-function renderPublicLog(state: GameState): string {
-  const lines: string[] = [];
-  for (const e of state.publicLog) {
-    if (e.kind === 'phase_change') continue;
-    const tag = `[第${e.day}天]`;
-    if (e.kind === 'speech' && e.speakerId !== undefined) {
-      lines.push(`${tag} ${e.speakerId} 号发言:${e.text}`);
-    } else if (e.kind === 'vote') {
-      lines.push(`${tag} ${e.text}`);
-    } else if (e.kind === 'vote_result') {
-      lines.push(`${tag} 投票结果:${e.text}`);
-    } else if (e.kind === 'announce_death' || e.kind === 'no_death') {
-      lines.push(`${tag} ${e.text}`);
-    } else if (e.kind === 'last_words' && e.speakerId !== undefined) {
-      lines.push(`${tag} ${e.speakerId} 号遗言:${e.text}`);
-    } else if (e.kind === 'hunter_shot') {
-      lines.push(`${tag} ${e.text}`);
-    }
-  }
-  if (lines.length === 0) return '(暂无公开发言)';
-  if (lines.length <= RECENT_PUBLIC_LIMIT) return lines.join('\n');
+  const alive = state.players
+    .filter((p) => p.alive)
+    .map((p) => {
+      const tags: string[] = [];
+      if (p.id === state.sheriffId) tags.push('警长');
+      if (p.idiotRevealed) tags.push('白痴已翻牌·无投票权');
+      return tags.length > 0 ? `${p.id} 号（${tags.join('，')}）` : `${p.id} 号`;
+    });
 
-  // 早期记录只折叠一行,把注意力(和 token)留给最近的发言
-  const dropped = lines.length - RECENT_PUBLIC_LIMIT;
-  const recent = lines.slice(-RECENT_PUBLIC_LIMIT);
-  return `(……前面 ${dropped} 条更早的公开记录已省略,关键死讯/投票结果已在你脑内记忆里……)\n${recent.join('\n')}`;
-}
-
-function renderAliveStatus(state: GameState): string {
-  const alive = state.players.filter((p) => p.alive).map((p) => `${p.id} 号`).join('、');
   const dead = state.players
     .filter((p) => !p.alive)
-    .map((p) => `${p.id} 号(${ROLE_LABEL[p.role]})`)
-    .join('、');
-  return `存活:${alive || '无'}\n已死:${dead || '无'}`;
+    .map((p) =>
+      state.options.revealRoleOnDeath
+        ? `${p.id} 号（${ROLE_LABEL[p.role]}）`
+        : `${p.id} 号`,
+    );
+
+  const lines = [
+    `你的位置：${self.id} 号（左边相邻 ${leftId} 号，右边相邻 ${rightId} 号）`,
+    `目前在场：${alive.join('、') || '无'}`,
+    `已经出局：${dead.join('、') || '暂无'}`,
+  ];
+  return lines.join('\n');
 }
 
-// 私密记忆只保留最近 RECENT_MEMORY_LIMIT 条思考。
-// 对预言家/女巫/守卫这种"关键行动记录"(查验结果、用药、守护)单独保底全留,
-// 因为这些信息丢了会让 AI 失忆乱跳。
-const RECENT_MEMORY_LIMIT = 28;
+// ============================================================
+// 2. 专属角色结构化记忆（让狼人真正互通消息、神职不再失忆）
+// ============================================================
+function renderRoleRecords(ctx: AgentContext): string {
+  const { state, self } = ctx;
+  const records = state.records;
+  const lines: string[] = [];
 
-function renderPrivateMemory(ctx: AgentContext): string {
-  const myThoughts = ctx.state.privateLog.filter((t) => t.playerId === ctx.self.id);
-  if (myThoughts.length === 0) return '(暂无私密记忆)';
-
-  const fmt = (t: (typeof myThoughts)[number]) => {
-    const phaseStr = t.phase.startsWith('night') ? '夜晚' : '白天';
-    const actionStr = t.action ? ` 你的实际行动:【${t.action}】` : '';
-    return `* [第${t.day}天 · ${phaseStr}]${actionStr}\n    脑内嘀咕: ${t.thinking}`;
-  };
-
-  if (myThoughts.length <= RECENT_MEMORY_LIMIT) {
-    return myThoughts.map(fmt).join('\n');
+  if (self.role === 'wolf') {
+    if (records.wolfChat.length > 0) {
+      lines.push('【狼人夜晚内部商议记录】');
+      for (const entry of records.wolfChat) {
+        const nightNum = entry.day + 1;
+        const who = entry.wolfId === self.id ? `${entry.wolfId} 号（你）` : `${entry.wolfId} 号（队友）`;
+        lines.push(`- 第 ${nightNum} 夜 · ${who}：${entry.text}`);
+      }
+    } else {
+      lines.push('【狼人夜晚内部商议记录】暂无。');
+    }
   }
 
-  // 关键行动记录(查验/守护/用药/开枪等)永远全留 —— 丢了会让神职失忆
-  const isKeyAction = (t: (typeof myThoughts)[number]) =>
-    !!t.action &&
-    /查验|守护|守卫|解药|毒|救|开枪|刀杀|狩猎/.test(t.action);
+  if (self.role === 'seer') {
+    if (records.seerChecks.length > 0) {
+      lines.push('【你的查验记录】');
+      for (const c of records.seerChecks) {
+        lines.push(`- 第 ${c.day + 1} 夜：查验 ${c.targetId} 号 → ${c.isWolf ? '狼人' : '好人'}`);
+      }
+    } else {
+      lines.push('【你的查验记录】尚未查验任何人。');
+    }
+  }
 
-  const keyThoughts = myThoughts.filter(isKeyAction);
-  const recent = myThoughts.slice(-RECENT_MEMORY_LIMIT);
-  // 合并 key + recent,去重并保持时间顺序
-  const merged = myThoughts.filter((t) => keyThoughts.includes(t) || recent.includes(t));
-  const dropped = myThoughts.length - merged.length;
+  if (self.role === 'witch') {
+    lines.push(
+      `【你的药剂状态】解药：${self.witchHealUsed ? '已用完' : '可用'}；毒药：${
+        self.witchPoisonUsed ? '已用完' : '可用'
+      }`,
+    );
+    if (records.witchActions.length > 0) {
+      lines.push('【你的历史用药记录】');
+      for (const a of records.witchActions) {
+        const desc =
+          a.action === 'heal'
+            ? `用解药救了 ${a.targetId} 号`
+            : a.action === 'poison'
+              ? `用毒药毒了 ${a.targetId} 号`
+              : '未用药';
+        lines.push(`- 第 ${a.day + 1} 夜：${desc}`);
+      }
+    }
+  }
 
-  const head = dropped > 0 ? `(……省略 ${dropped} 条较早的闲杂思考,关键行动记录已保留……)\n` : '';
-  return head + merged.map(fmt).join('\n');
+  if (self.role === 'guard') {
+    lines.push(
+      `【你的守护记录】上一晚守护：${
+        self.lastGuardedTargetId != null ? `${self.lastGuardedTargetId} 号（今晚不可连续守护）` : '无'
+      }`,
+    );
+    if (records.guardActions.length > 0) {
+      for (const g of records.guardActions) {
+        lines.push(`- 第 ${g.day + 1} 夜：${g.targetId != null ? `守护 ${g.targetId} 号` : '空守'}`);
+      }
+    }
+  }
+
+  if (self.role === 'demon_hunter') {
+    if (records.demonHunterActions.length > 0) {
+      lines.push('【你的狩猎记录】');
+      for (const d of records.demonHunterActions) {
+        lines.push(
+          `- 第 ${d.day + 1} 夜：${d.targetId != null ? `狩猎 ${d.targetId} 号` : '放弃狩猎'}`,
+        );
+      }
+    }
+  }
+
+  // 附带最近 10 条自己之前的思考笔记，保持思路连贯又不撑爆上下文
+  const myThoughts = state.privateLog
+    .filter((t) => t.playerId === self.id && !t.action?.startsWith('⚠️'))
+    .slice(-10);
+
+  if (myThoughts.length > 0) {
+    lines.push('【你此前的想法片段】');
+    for (const t of myThoughts) {
+      const dayLabel = t.day === 0 ? '开局/第1夜' : `第${t.day}天`;
+      const act = t.action ? `（${t.action}）` : '';
+      const brief = t.thinking.length > 160 ? `${t.thinking.slice(0, 160)}…` : t.thinking;
+      lines.push(`- [${dayLabel}]${act} ${brief}`);
+    }
+  }
+
+  return lines.length > 0 ? lines.join('\n') : '暂无记录。';
+}
+
+// ============================================================
+// 3. 公开时间线（按天组织，保留关键事实，超长时只折叠更早闲聊）
+// ============================================================
+const MAX_PUBLIC_EVENTS = 70;
+
+function renderPublicLog(state: GameState): string {
+  const relevant = state.publicLog.filter((e) => e.kind !== 'phase_change');
+  if (relevant.length === 0) return '场上目前还没有公开记录。';
+
+  let list = relevant;
+  let omitted = 0;
+  if (relevant.length > MAX_PUBLIC_EVENTS) {
+    const keepKey = relevant.slice(0, -MAX_PUBLIC_EVENTS).filter(
+      (e) =>
+        e.kind === 'announce_death' ||
+        e.kind === 'no_death' ||
+        e.kind === 'vote_result' ||
+        e.kind === 'hunter_shot',
+    );
+    const tail = relevant.slice(-MAX_PUBLIC_EVENTS);
+    omitted = relevant.length - MAX_PUBLIC_EVENTS - keepKey.length;
+    list = [...keepKey, ...tail];
+  }
+
+  const lines: string[] = [];
+  if (omitted > 0) {
+    lines.push(`（更早的 ${omitted} 条普通发言已略去，重要死讯与投票结果已保留）`);
+  }
+
+  let currentDay = -1;
+  for (const e of list) {
+    if (e.day !== currentDay) {
+      currentDay = e.day;
+      lines.push(currentDay === 0 ? '\n### 初临圆桌' : `\n### 第 ${currentDay} 天`);
+    }
+    if (e.kind === 'speech' && e.speakerId !== undefined) {
+      lines.push(`- ${e.speakerId} 号：${e.text}`);
+    } else if (e.kind === 'last_words' && e.speakerId !== undefined) {
+      lines.push(`- ${e.speakerId} 号（遗言）：${e.text}`);
+    } else {
+      lines.push(`- ${e.text}`);
+    }
+  }
+
+  return lines.join('\n').trim();
 }
 
 function buildUserPrompt(ctx: AgentContext, scenario: string, schemaHint: string): string {
   const phaseHint = buildPhaseHint(ctx.state.phase);
-  
-  // 寻找上一位除自己外的发言者的座位号和发言文本
-  let prevSpeakerId: number | undefined;
-  let prevSpeakerText: string | undefined;
-  for (let i = ctx.state.publicLog.length - 1; i >= 0; i--) {
-    const log = ctx.state.publicLog[i];
-    if (
-      (log.kind === 'speech' || log.kind === 'last_words') &&
-      log.speakerId !== undefined &&
-      log.speakerId !== ctx.self.id
-    ) {
-      prevSpeakerId = log.speakerId;
-      prevSpeakerText = log.text;
-      break;
-    }
-  }
+  const dayTitle = ctx.state.day === 0 ? '开局 / 第 1 夜' : `第 ${ctx.state.day} 天`;
 
-  let contextThreadingPrompt = '';
-  if (prevSpeakerId !== undefined && prevSpeakerText !== undefined) {
-    const isSpeechOrVote = [
-      'day_speech',
-      'day_pk_speech',
-      'day_vote',
-      'day_vote_pk',
-    ].includes(ctx.state.phase);
-    if (isSpeechOrVote) {
-      contextThreadingPrompt = `\n\n# 🔥 现场对线焦点 (重要)
-前一个在白天公开发言的人是 **${prevSpeakerId} 号玩家**，他的发言原文如下：
-> “${prevSpeakerText}”
+  return `${phaseHint ? `${phaseHint}\n\n` : ''}## 当前桌面情况（${dayTitle}）
+${renderTableStatus(ctx.state, ctx.self)}
 
-**请在当前行动中遵守以下对线和思考规范：**
-1. **绝不假装听不到对方的话**！如果他踩了你、怀疑你、或污蔑你，你必须在 \`thinking\` 里火速分析他的真实动机，并在你的公开表态（\`speech\` 或 \`target\` 投票）中毫不留情地怼回去、反驳他，或者指出他的逻辑破绽！
-2. 如果他给你发了金水、信任你或帮你打掩护，你也应该自然地在发言中向大家表达你对他的态度（拉拢、怀疑他是倒钩、或者顺着他的台阶下）。
-3. 狼人杀是连续的辩论，请务必顺着上一位玩家的话题或当前正在讨论的焦点继续往下聊，严禁发表毫无上下文互动的、“各说各的”平铺式演讲。
-4. 每次思考不仅要看这一轮，还要结合你脑子里的“历史怀疑账本”，重新评估当前场上每个人的真实身份。`;
-    }
-  }
+## 仅你可见的私密记录
+${renderRoleRecords(ctx)}
 
-  const privateMemory = renderPrivateMemory(ctx);
-
-  // 感知层(文字"眼睛"):把座位邻居、天气、礼物、雨伞、投票形势翻成自然语言喂给 AI。
-  // 没有 ambient 也至少给座位几何,让纯文字模型也有"环境感"。
-  const sceneText = renderSceneFromPOV(ctx.self, ctx.state.players, ctx.ambient);
-  const sceneSection = sceneText
-    ? `# 👀 你现在环视一周看到/感觉到的(感知层)
-
-${sceneText}
-
-`
-    : '';
-
-  return `${phaseHint ? phaseHint + '\n\n---\n\n' : ''}# 当前场上情况
-
-**今天**:第 ${ctx.state.day} 天
-**存活/死亡名单**:
-${renderAliveStatus(ctx.state)}
-
-${sceneSection}# 🔒 你个人的历史行动与私密记忆 (仅你自己可见，这对于预言家查验/守卫守护/女巫解毒极其重要！)
-
-${privateMemory}
-
-# 公开历史(所有玩家都听到的)
-
-${renderPublicLog(ctx.state)}${contextThreadingPrompt}
+## 公开记录（所有人都听到的）
+${renderPublicLog(ctx.state)}
 
 ---
 
-# 具体任务
-
+## 现在轮到你
 ${scenario}
 
 ${schemaHint}`;
 }
 
 // ============================================================
-// 调一次 LLM(流式),边收边把 reasoning/content 增量喂给 ctx.onStream
-// 最后把累计的 content 解析成 JSON 返回。
-// 推理模型 (DeepSeek V4 / Kimi / GLM) 的真正"思考脱口"在 reasoning_content 流里。
+// 极轻量文本清理（绝不篡改神职或玩家的正常发言内容！）
 // ============================================================
-function getCommonPrefix(a: string, b: string): string {
-  let common = '';
-  const minLen = Math.min(a.length, b.length);
-  for (let i = 0; i < minLen; i++) {
-    if (a[i] === b[i]) {
-      common += a[i];
-    } else {
-      break;
-    }
-  }
-  return common;
+function stripFieldPrefix(text: string): string {
+  return text
+    .trim()
+    .replace(/^(?:speech|words|thinking|proposal|公开发言|发言|遗言)\s*[:：]\s*/i, '')
+    .trim();
 }
 
-// ============================================================
-// 公开文本穿帮自审过滤器（speech / words 共用）
-// 思路：真人玩家绝对不会把脑内战术规划直接念出来，
-// 所以这里兜底过滤"AI 把 thinking 直接当 speech 输出"的各种变体。
-// ============================================================
-
-/** 匹配所有可能导致穿帮的敏感模式 */
-const LEAK_PATTERNS: { regex: RegExp; replace: string }[] = [
-  // ── 狼人穿帮 ──
-  { regex: /我是狼[，,。]?\s*\d+号是[我的]*队友/gi, replace: '' },
-  { regex: /我是狼人?/g, replace: '我感觉局势很复杂' },
-  { regex: /我其实是狼/g, replace: '我感觉局势很复杂' },
-  { regex: /(?:我们|咱们?)(?:今晚|昨晚|昨天晚上)(?:刀了?|杀了?|砍了?)\s*\d+\s*号/g, replace: '昨天晚上有人倒牌' },
-  { regex: /我的?狼队友是?\s*\d+\s*号/g, replace: '' },
-  { regex: /(?:我|我们)(?:狼人|狼队)(?:阵营|这边)/g, replace: '我们这边' },
-  // ── 预言家私密泄漏（非起跳语境下的错误泄漏） ──
-  { regex: /我(?:昨晚|今晚|第\d+晚?)查验?了?\s*\d+\s*号.*?(?:是狼|是好人|是狼人|查杀|金水)/g, replace: '我对某些玩家有自己的判断' },
-  // ── 女巫私密泄漏 ──
-  { regex: /我(?:昨晚|今晚)用了?(?:毒药|解药)(?:毒|救)了?\s*\d+\s*号/g, replace: '昨晚我有自己的行动' },
-  { regex: /我的?(?:毒药|解药)已经用(?:完|过|掉)了/g, replace: '我手里的牌不多了' },
-  // ── 守卫私密泄漏 ──
-  { regex: /我(?:昨晚|今晚)守护了?\s*\d+\s*号/g, replace: '我有自己的判断' },
-  // ── thinking 标签残留 ──
-  { regex: /^(?:thinking|speech|words|内心独白|公开发言|发言|遗言)\s*[:：]\s*/i, replace: '' },
-];
-
-/** 安全降级：被净化得太干净时的兜底发言 */
-const FALLBACK_SPEECH = '我暂时信息不多，先听听其他人的发言再做判断，先过了。';
-
-/**
- * 对公开文本进行穿帮自审过滤
- * @param text - speech 或 words 原始文本
- * @param thinking - 对应的 thinking 文本（用于检测溢出）
- * @returns 过滤后的安全文本
- */
-function sanitizePublicText(text: string, thinking?: string): string {
-  let result = text.trim();
-
-  // ── Phase 1: 标签前缀清理 ──
-  result = result.replace(/^(?:speech|thinking|words|内心独白|公开发言|发言|遗言)\s*[:：]\s*/i, '').trim();
-
-  // ── Phase 2: thinking 溢出检测（AI 把内心独白直接当发言输出） ──
-  if (thinking && thinking.trim().length > 10) {
-    const tTrim = thinking.trim();
-    if (result.startsWith(tTrim)) {
-      result = result.slice(tTrim.length).trim();
-    } else {
-      const commonPrefix = getCommonPrefix(tTrim, result);
-      if (commonPrefix.length > 12) {
-        result = result.slice(commonPrefix.length).trim();
-      }
-    }
-    // 二次检测：如果 speech 与 thinking 高度相似（>70% 重叠），判定为溢出
-    if (result.length > 20 && tTrim.length > 20) {
-      const overlap = computeOverlapRatio(tTrim, result);
-      if (overlap > 0.7) {
-        // 整段都是 thinking 溢出，直接丢弃换兜底
-        result = FALLBACK_SPEECH;
-      }
-    }
-  }
-
-  // ── Phase 3: 敏感模式匹配替换 ──
-  for (const { regex, replace } of LEAK_PATTERNS) {
-    result = result.replace(regex, replace);
-  }
-
-  // ── Phase 4: 清理多余空白与标点 ──
-  result = result.replace(/\s{2,}/g, ' ').replace(/^[，,。、\s]+/, '').trim();
-
-  // ── Phase 5: 安全兜底 ──
-  if (result.length < 4) {
-    result = FALLBACK_SPEECH;
-  }
-
-  return result;
-}
-
-/** 计算两段文本的重叠比率（简单的 Jaccard 相似度近似） */
-function computeOverlapRatio(a: string, b: string): number {
-  const setA = new Set(a.split(''));
-  const setB = new Set(b.split(''));
-  let intersection = 0;
-  for (const ch of setA) {
-    if (setB.has(ch)) intersection++;
-  }
-  const union = setA.size + setB.size - intersection;
-  return union === 0 ? 0 : intersection / union;
-}
-
-// 清理与纠正 AI 输出
 function cleanAgentOutput(json: unknown): unknown {
-  if (json && typeof json === 'object') {
-    const obj = json as Record<string, any>;
-    
-    // 1. 净化思维日志
-    if (typeof obj.thinking === 'string') {
-      let thinkingStr: string = obj.thinking;
-      thinkingStr = thinkingStr
-        .replace(
-          /^(?:my thinking|thinking|as the [a-z]+|as [a-z]+|seer thinking|witch thinking|wolf thinking|villager thinking|hunter thinking|guard thinking)\s*[:：]\s*/i,
-          '',
-        )
-        .trim();
+  if (!json || typeof json !== 'object') return json;
+  const obj = json as Record<string, unknown>;
 
-      if (/^[a-zA-Z\s\.,!\?'"\(\)\-\d#@]+$/.test(thinkingStr) && thinkingStr.length > 12) {
-        thinkingStr = `【脑电波翻译】正在极速权衡局势：${thinkingStr.slice(0, 75)}... (大模型产生了英文底层碎碎念，但其求生演戏战术已在脑中打好 🤔)`;
-      }
-      obj.thinking = thinkingStr;
-    }
-
-    // 2. 发言防自爆、防思考溢出泄漏 —— 走统一的穿帮自审过滤器
-    if (typeof obj.speech === 'string' && obj.speech.trim().length > 0) {
-      obj.speech = sanitizePublicText(obj.speech, obj.thinking);
-    }
-
-    // 3. 遗言防自爆与溢出净化 —— 同样走穿帮自审过滤器
-    if (typeof obj.words === 'string' && obj.words.trim().length > 0) {
-      obj.words = sanitizePublicText(obj.words, obj.thinking);
-    }
+  if (typeof obj.thinking === 'string') {
+    obj.thinking = stripFieldPrefix(obj.thinking);
   }
-  return json;
+  if (typeof obj.speech === 'string') {
+    obj.speech = stripFieldPrefix(obj.speech);
+  }
+  if (typeof obj.words === 'string') {
+    obj.words = stripFieldPrefix(obj.words);
+  }
+  if (typeof obj.proposal === 'string') {
+    obj.proposal = stripFieldPrefix(obj.proposal);
+  }
+  return obj;
 }
 
+// ============================================================
+// 单次 LLM 调用（指数退避网络重连 + 流式透传）
+// ============================================================
 async function callLLMOnce(
   ctx: AgentContext,
   userPrompt: string,
-  useNonStream = false,
-  maxTokens?: number,
+  maxTokens = TOKEN_CEILING,
 ): Promise<{ json: unknown; raw: string }> {
-  if (!ctx.llm) throw new Error('mock 模式不应走 LLM');
-  const sys = buildSystemPrompt(ctx.self, ctx.state.players);
+  if (!ctx.llm) throw new Error('Mock 模式不应调用 LLM');
+  const sys = buildSystemPrompt(ctx.self, ctx.state);
 
   const MAX_NET_RETRIES = 3;
-  let lastNetError: any = null;
+  let lastErr: unknown = null;
 
   for (let attempt = 1; attempt <= MAX_NET_RETRIES; attempt++) {
+    ctx.onStream?.({ type: 'start', playerId: ctx.self.id, phase: ctx.state.phase });
+    let success = false;
     try {
-      // 降级兜底: 如果是非流式模式，直接调用稳定的普通 HTTP POST 接口，大幅减少网络卡顿中断率
-      if (useNonStream) {
-        const { content, reasoning } = await chat(
-          ctx.llm,
-          [
-            { role: 'system', content: sys },
-            { role: 'user', content: userPrompt },
-          ],
-          { jsonMode: true, temperature: 0.85, maxTokens },
-        );
-        const raw = content || reasoning;
-        if (!raw) {
-          throw new Error('非流式模型返回为空');
-        }
-        let json: any;
-        try {
-          json = cleanAgentOutput(parseJsonLoose<unknown>(raw));
-          if (reasoning && json && typeof json === 'object') {
-            json.thinking = reasoning.trim();
+      const { content, reasoning } = await chatStream(
+        ctx.llm,
+        [
+          { role: 'system', content: sys },
+          { role: 'user', content: userPrompt },
+        ],
+        { jsonMode: true, temperature: 0.85, maxTokens },
+        (chunk) => {
+          if (chunk.reasoningDelta) {
+            ctx.onStream?.({
+              type: 'reasoning',
+              playerId: ctx.self.id,
+              delta: chunk.reasoningDelta,
+            });
           }
-        } catch (e) {
-          throw new Error(`JSON 解析失败:${(e as Error).message}`);
-        }
-        return { json, raw };
-      }
-
-      ctx.onStream?.({ type: 'start', playerId: ctx.self.id, phase: ctx.state.phase });
-
-      let success = false;
-      try {
-        const { content, reasoning } = await chatStream(
-          ctx.llm,
-          [
-            { role: 'system', content: sys },
-            { role: 'user', content: userPrompt },
-          ],
-          { jsonMode: true, temperature: 0.85, maxTokens },
-          (chunk) => {
-            if (chunk.reasoningDelta) {
-              ctx.onStream?.({
-                type: 'reasoning',
-                playerId: ctx.self.id,
-                delta: chunk.reasoningDelta,
-              });
-            }
-            if (chunk.contentDelta) {
-              ctx.onStream?.({
-                type: 'content',
-                playerId: ctx.self.id,
-                delta: chunk.contentDelta,
-              });
-            }
-          },
-        );
-
-        // 优先用 content;如果 content 是空(纯推理模型偶尔会这样)就 fallback 到 reasoning
-        const raw = content || reasoning;
-        if (!raw) {
-          throw new Error('模型返回为空(既无 content 也无 reasoning)');
-        }
-        let json: any;
-        try {
-          json = cleanAgentOutput(parseJsonLoose<unknown>(raw));
-          if (reasoning && json && typeof json === 'object') {
-            json.thinking = reasoning.trim();
+          if (chunk.contentDelta) {
+            ctx.onStream?.({
+              type: 'content',
+              playerId: ctx.self.id,
+              delta: chunk.contentDelta,
+            });
           }
-        } catch (e) {
-          throw new Error(`JSON 解析失败:${(e as Error).message}`);
-        }
-        success = true;
-        return { json, raw };
-      } finally {
-        ctx.onStream?.({ type: 'end', playerId: ctx.self.id, success });
-      }
-    } catch (err: any) {
-      lastNetError = err;
-      const errMsg = err instanceof Error ? err.message : String(err);
-      
-      // 判断是否是内容类错误（不需要网络重连，直接抛出交给 SCHEMA 校验机制）
-      const isContentError = 
-        errMsg.includes('JSON 解析') || 
-        errMsg.includes('模型返回为空') || 
-        errMsg.includes('JSON 校验') || 
-        errMsg.includes('输出无效');
+        },
+      );
 
-      if (isContentError) {
-        throw err;
-      }
+      const raw = content || reasoning;
+      if (!raw) throw new Error('模型返回为空');
 
-      console.warn(`[Network Retry] AI ${ctx.self.id} 号网络出错，进行第 ${attempt}/${MAX_NET_RETRIES} 次重连。错误:`, errMsg);
-
-      if (attempt === MAX_NET_RETRIES) {
-        break;
+      const parsed = cleanAgentOutput(parseJsonLoose<unknown>(raw)) as Record<string, unknown>;
+      // 若模型输出了原生推理链，优先保留其真实 thinking（若 JSON 内也有简短 thinking 则合并展示）
+      if (reasoning && parsed && typeof parsed === 'object') {
+        const jsonThinking = typeof parsed.thinking === 'string' ? parsed.thinking.trim() : '';
+        parsed.thinking = jsonThinking && jsonThinking !== reasoning.trim()
+          ? `${reasoning.trim()}\n\n${jsonThinking}`
+          : reasoning.trim();
       }
-      // 网络错误，每次等待 1.5 秒后重试
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      success = true;
+      return { json: parsed, raw };
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isFormatError =
+        msg.includes('JSON') || msg.includes('模型返回为空') || msg.includes('未找到 JSON');
+      if (isFormatError) throw err;
+
+      if (attempt < MAX_NET_RETRIES) {
+        const delayMs = 1200 * attempt;
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    } finally {
+      ctx.onStream?.({ type: 'end', playerId: ctx.self.id, success });
     }
   }
 
-  throw new Error(`AI_DISCONNECTED: AI ${ctx.self.id} 号网络连接彻底中断，经过 3 次重连仍未响应。原因: ${lastNetError instanceof Error ? lastNetError.message : String(lastNetError)}`);
+  const reason = lastErr instanceof Error ? lastErr.message : String(lastErr);
+  throw new Error(`${ctx.self.id} 号模型请求失败（已重试 ${MAX_NET_RETRIES} 次）：${reason}`);
 }
 
-// ============================================================
-// validated ask:跑 validator,失败带 feedback 重试
-// ============================================================
 async function askValidated<T>(
   ctx: AgentContext,
   scenario: string,
   schemaHint: string,
   validate: (raw: unknown) => Validation<T>,
   mockResult: T,
-  maxTokens?: number,
 ): Promise<T> {
   if (!ctx.llm) {
+    // Mock 模式下给极短的自然停顿，避免同步刷屏过快
+    await new Promise((r) => setTimeout(r, 120));
     return mockResult;
   }
+
   const basePrompt = buildUserPrompt(ctx, scenario, schemaHint);
-  let lastError: string = '';
+  let lastError = '';
   let lastRaw: string | undefined;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= MAX_VALIDATION_RETRIES; attempt++) {
     const prompt =
       attempt === 0
         ? basePrompt
-        : `${basePrompt}\n\n---\n\n# ⚠️ 你上一次的输出无效\n**原因**:${lastError}\n\n请严格按要求重新输出 JSON,**只输出 JSON 本身,不要带任何解释**。`;
+        : `${basePrompt}\n\n---\n上一次输出不符合格式或规则要求：${lastError}\n请修正后重新输出一个合法的 JSON 对象。`;
+
     try {
-      // 永远走流式 —— 让你在每一次尝试(包括校验失败后的重试)都能实时看到 AI 在吐字节,
-      // 这样你随时知道它"还活着、没摆烂"。网络抖动由 callLLMOnce 内部的 3 次重连兜底,
-      // 长推理由 90 秒静默判死兜底,都不再需要切到看不见的非流式。
-      const { json, raw } = await callLLMOnce(ctx, prompt, false, maxTokens);
+      const { json, raw } = await callLLMOnce(ctx, prompt);
       lastRaw = raw;
       const result = validate(json);
       if (result.ok && result.value !== undefined) {
         return result.value;
       }
-      lastError = result.error ?? '未知错误';
-    } catch (e: any) {
-      const errMsg = e instanceof Error ? e.message : String(e);
-      if (errMsg.startsWith('AI_DISCONNECTED:')) {
-        throw e; // 直接抛出致命断联错误，不做 SCHEMA 尝试
-      }
-      lastError = errMsg;
+      lastError = result.error ?? '输出校验未通过';
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes('模型请求失败')) throw e;
+      lastError = msg;
     }
+
     ctx.onValidationFail?.({
       playerId: ctx.self.id,
       phase: ctx.state.phase,
       attempt: attempt + 1,
       reason: lastError,
-      rawOutput: lastRaw?.slice(0, 500),
+      rawOutput: lastRaw?.slice(0, 400),
     });
   }
-  throw new Error(`AI ${ctx.self.id} 号 ${MAX_RETRIES + 1} 次输出都无效:${lastError}`);
+
+  throw new Error(`${ctx.self.id} 号连续 ${MAX_VALIDATION_RETRIES + 1} 次输出无效：${lastError}`);
 }
 
 // ============================================================
-// 各阶段的高层 API
+// 高层阶段询问 API
 // ============================================================
-export async function askWolfDiscuss(ctx: AgentContext): Promise<{ thinking: string; proposal: string }> {
+export async function askIntroSpeech(
+  ctx: AgentContext,
+): Promise<{ thinking: string; speech: string }> {
   return askValidated(
     ctx,
-    '现在是夜晚,你和狼队友讨论今晚刀谁。请说出你的建议。',
+    '大家刚围坐到圆桌旁，夜晚还没开始，还没有任何线索。请随意向大家打个招呼，或者聊聊你刚坐下来的感觉——自然简短就好。',
+    SCHEMA.introSpeech,
+    validateSpeech,
+    mockResponse(ctx, 'introSpeech'),
+  );
+}
+
+export async function askWolfDiscuss(
+  ctx: AgentContext,
+): Promise<{ thinking: string; proposal: string }> {
+  return askValidated(
+    ctx,
+    '现在是夜晚，你可以和狼人同伴低声商议今晚要袭击哪位玩家。请说出你的想法或建议。',
     SCHEMA.wolfDiscuss,
     validateWolfDiscuss,
     mockResponse(ctx, 'wolfDiscuss'),
-    TOKEN_CEILING,
   );
 }
 
-export async function askWolfDecide(ctx: AgentContext): Promise<{ thinking: string; target: number }> {
+export async function askWolfDecide(
+  ctx: AgentContext,
+): Promise<{ thinking: string; target: number }> {
   return askValidated(
     ctx,
-    '狼队讨论完毕,请由你最终决定今晚刀谁(必须在存活玩家中选,不能选狼队友)。',
+    '狼人商议结束，请结合刚才所有同伴的提议，最终确定今晚要袭击的存活玩家座位号（不能选自己或狼队友）。',
     SCHEMA.wolfDecide,
     (raw) => validateWolfDecide(raw, ctx),
     mockResponse(ctx, 'wolfDecide'),
-    TOKEN_CEILING,
   );
 }
 
-export async function askSeerCheck(ctx: AgentContext): Promise<{ thinking: string; target: number }> {
+export async function askSeerCheck(
+  ctx: AgentContext,
+): Promise<{ thinking: string; target: number }> {
   return askValidated(
     ctx,
-    '现在轮到你查验。请选择一名存活玩家(不能是你自己)。',
+    '现在轮到你查验身份。请选择一名存活玩家（不能选自己）查看他是否是狼人。',
     SCHEMA.seer,
     (raw) => validateSeer(raw, ctx),
     mockResponse(ctx, 'seer'),
-    TOKEN_CEILING,
-  );
-}
-
-export async function askWitchAct(
-  ctx: AgentContext,
-  killedTonightId: number | undefined,
-): Promise<{ thinking: string; heal: boolean; poisonTarget: number | null }> {
-  const info =
-    killedTonightId !== undefined
-      ? `今晚被狼刀的是 ${killedTonightId} 号。`
-      : `今晚平安夜(没有人被狼刀)。`;
-  const extra: WitchValidateExtra = {
-    killedTonightId,
-    healUsed: ctx.self.witchHealUsed === true,
-    poisonUsed: ctx.self.witchPoisonUsed === true,
-    isFirstNight: ctx.state.day === 0,
-  };
-  return askValidated(
-    ctx,
-    `现在轮到你。${info}\n你可以选择:1) 用解药救人 2) 用毒药毒一人 3) 都不用。同一晚不能既救又毒。`,
-    SCHEMA.witch,
-    (raw) => validateWitch(raw, ctx, extra),
-    mockResponse(ctx, 'witch'),
-    TOKEN_CEILING,
-  );
-}
-
-export async function askSpeech(
-  ctx: AgentContext,
-  pkRound = false,
-): Promise<{ thinking: string; speech: string }> {
-  const scenario = pkRound
-    ? '现在是 PK 阶段。你和另外的 PK 候选人都需要再次发言,为自己辩护、争取其他玩家的票。请简短有力。'
-    : '现在轮到你白天发言。';
-  return askValidated(ctx, scenario, SCHEMA.speech, (raw) => validateSpeech(raw, ctx), mockResponse(ctx, 'speech'), TOKEN_CEILING);
-}
-
-export async function askVote(
-  ctx: AgentContext,
-  pkCandidates?: number[],
-): Promise<{ thinking: string; target: number | null; vote_speech?: string }> {
-  const scenario = pkCandidates
-    ? `现在是 PK 投票。**你只能投以下候选人之一**:${pkCandidates.join('、')} 号(也可以弃票)。`
-    : '现在请投票。';
-  const extra: VoteValidateExtra = pkCandidates ? { mustBeInList: pkCandidates } : {};
-  return askValidated(
-    ctx,
-    scenario,
-    SCHEMA.vote,
-    (raw) => validateVote(raw, ctx, extra),
-    mockResponse(ctx, 'vote'),
-    TOKEN_CEILING,
-  );
-}
-
-export async function askLastWords(ctx: AgentContext): Promise<{ thinking: string; words: string }> {
-  return askValidated(
-    ctx,
-    '你即将出局,请说遗言。',
-    SCHEMA.lastWords,
-    validateLastWords,
-    mockResponse(ctx, 'lastWords'),
-    TOKEN_CEILING,
-  );
-}
-
-export async function askHunterShoot(
-  ctx: AgentContext,
-): Promise<{ thinking: string; target: number | null }> {
-  return askValidated(
-    ctx,
-    '你是猎人,死亡触发,你可以开一枪带走一名存活玩家(也可以选择不开)。',
-    SCHEMA.hunterShoot,
-    (raw) => validateHunterShoot(raw, ctx),
-    mockResponse(ctx, 'hunterShoot'),
-    TOKEN_CEILING,
   );
 }
 
@@ -657,102 +462,147 @@ export async function askGuardProtect(
   const extra: GuardValidateExtra = {
     lastGuardedTargetId: ctx.self.lastGuardedTargetId,
   };
+  const lastHint =
+    ctx.self.lastGuardedTargetId != null
+      ? `你上一晚守护的是 ${ctx.self.lastGuardedTargetId} 号，今晚不能连续守护他。`
+      : '你上一晚没有守护任何人。';
   return askValidated(
     ctx,
-    `现在是夜晚，轮到你守护。请选择你要守护的玩家ID（可以是自己，但不能是昨晚守护过的目标 [${ctx.self.lastGuardedTargetId ?? '无'}]）。你也可以选择空守（不守护任何人，输入 null）。`,
+    `现在轮到你守护。${lastHint}请选择今晚要守护的存活玩家座位号（可以守自己），或填 null 表示今晚不守。`,
     SCHEMA.guard,
     (raw) => validateGuard(raw, ctx, extra),
     mockResponse(ctx, 'guard'),
-    TOKEN_CEILING,
   );
 }
 
-// ── 新增：被@时的对线插话意愿决策 ──
-export async function askWhetherToReply(
+export async function askWitchAct(
   ctx: AgentContext,
-): Promise<{ thinking: string; wantReply: boolean }> {
+  killedTonightId: number | undefined,
+): Promise<{ thinking: string; heal: boolean; poisonTarget: number | null }> {
+  const healAvail = !ctx.self.witchHealUsed;
+  const poisonAvail = !ctx.self.witchPoisonUsed;
+  const isFirstNight = ctx.state.day === 0;
+
+  let nightInfo: string;
+  if (!healAvail) {
+    nightInfo = '你的解药已经用完，因此无法得知今晚是谁遇袭。';
+  } else if (killedTonightId !== undefined) {
+    const selfNote =
+      killedTonightId === ctx.self.id
+        ? isFirstNight
+          ? '（这是第一晚，你可以选择用解药救自己）'
+          : '（已过第一晚，你不能用解药自救）'
+        : '';
+    nightInfo = `今晚被狼人袭击的是 ${killedTonightId} 号${selfNote}。`;
+  } else {
+    nightInfo = '今晚没有人被狼人袭击。';
+  }
+
+  const extra: WitchValidateExtra = {
+    killedTonightId: healAvail ? killedTonightId : undefined,
+    healUsed: !healAvail,
+    poisonUsed: !poisonAvail,
+    isFirstNight,
+  };
+
   return askValidated(
     ctx,
-    '您刚才在场上被其他玩家公开 @ 喊话/对线了。你想不想当场公开插话回复他？(注意：一天白天全场最多只有 3 次机会，且需要过半数活着的玩家同意你才能获得发言权)',
-    SCHEMA.replyDecide,
-    validateReplyDecide,
-    mockResponse(ctx, 'replyDecide'),
-    TOKEN_CEILING,
+    `${nightInfo}\n你目前${healAvail ? '有解药' : '无解药'}、${
+      poisonAvail ? '有毒药' : '无毒药'
+    }。请决定是否使用解药或毒药（同一晚不能同时使用两瓶，也可以都不用）。`,
+    SCHEMA.witch,
+    (raw) => validateWitch(raw, ctx, extra),
+    mockResponse(ctx, 'witch'),
   );
 }
 
-// ── 新增：征集场上玩家对该艾特插话的表决意见 ──
-export async function askVoteToReply(
-  ctx: AgentContext,
-  targetId: number,
-): Promise<{ thinking: string; approve: boolean }> {
-  return askValidated(
-    ctx,
-    `玩家 ${targetId} 号刚才被 @ 喊话，现在申请在白天中场公开插话回复对方。请问你是否同意该玩家获得此次发言权？`,
-    SCHEMA.replyVote,
-    validateReplyVote,
-    mockResponse(ctx, 'replyVote'),
-    TOKEN_CEILING,
-  );
-}
-
-// ── 新增：执行艾特回复公开发言 ──
-export async function askPublicReply(
-  ctx: AgentContext,
-): Promise<{ thinking: string; speech: string }> {
-  return askValidated(
-    ctx,
-    '投票表决通过！你已成功获得当场公开插话回复的发言权。请大声发表你的对线反驳或回应发言！',
-    SCHEMA.speech,
-    (raw) => validateSpeech(raw, ctx),
-    mockResponse(ctx, 'replySpeech'),
-    TOKEN_CEILING,
-  );
-}
-
-// ── 新增：猎魔人夜晚行动 ──
 export async function askDemonHunter(
   ctx: AgentContext,
 ): Promise<{ thinking: string; target: number | null }> {
   return askValidated(
     ctx,
-    '现在是夜晚，轮到你猎魔人行动。请选择你今晚要狩猎的目标玩家ID（可以是任何人，但不能是你自己）。如果你今晚不想狩猎，请填 null（放弃狩猎）。\n提示：第一晚禁止行动。',
+    '现在轮到你行动。你可以选择狩猎一名存活玩家（不能选自己），也可以填 null 放弃今晚的狩猎。',
     SCHEMA.demonHunter,
     (raw) => validateDemonHunter(raw, ctx),
     mockResponse(ctx, 'demonHunter'),
-    TOKEN_CEILING,
   );
 }
 
-// ── 新增：警长竞选表态 ──
+export async function askSpeech(
+  ctx: AgentContext,
+  pkRound = false,
+): Promise<{ thinking: string; speech: string }> {
+  const scenario = pkRound
+    ? '你进入了平票再次申辩环节。请结合前面的讨论再向大家说几句，为自己澄清或表达判断。'
+    : '现在轮到你在白天公开发言。请结合你目前听到的和想到的，自然地和大家聊聊你的看法。';
+  return askValidated(ctx, scenario, SCHEMA.speech, validateSpeech, mockResponse(ctx, 'speech'));
+}
+
+export async function askVote(
+  ctx: AgentContext,
+  pkCandidates?: number[],
+): Promise<{ thinking: string; target: number | null; vote_speech?: string }> {
+  const scenario = pkCandidates
+    ? `现在是平票后的再次暗投，你只能在以下平票人选中投给一人：${pkCandidates.join('、')} 号，或者填 null 弃票。`
+    : '现在所有人同时暗投。请选出一名你认为最应该被放逐的存活玩家座位号（不能投自己），或者填 null 弃票。';
+  const extra: VoteValidateExtra = pkCandidates ? { mustBeInList: pkCandidates } : {};
+  return askValidated(
+    ctx,
+    scenario,
+    SCHEMA.vote,
+    (raw) => validateVote(raw, ctx, extra),
+    mockResponse(ctx, 'vote', pkCandidates),
+  );
+}
+
+export async function askLastWords(
+  ctx: AgentContext,
+): Promise<{ thinking: string; words: string }> {
+  return askValidated(
+    ctx,
+    '你即将离开牌桌，现在可以向留下来的人说最后一段话。',
+    SCHEMA.lastWords,
+    validateLastWords,
+    mockResponse(ctx, 'lastWords'),
+  );
+}
+
+export async function askHunterShoot(
+  ctx: AgentContext,
+): Promise<{ thinking: string; target: number | null }> {
+  return askValidated(
+    ctx,
+    '你是猎人，现在可以开枪带走一名存活玩家（填其座位号），也可以选择不开枪（填 null）。',
+    SCHEMA.hunterShoot,
+    (raw) => validateHunterShoot(raw, ctx),
+    mockResponse(ctx, 'hunterShoot'),
+  );
+}
+
 export async function askSheriffDecide(
   ctx: AgentContext,
 ): Promise<{ thinking: string; wantToRun: boolean }> {
   return askValidated(
     ctx,
-    '现在竞选警长。请表态是否参选上警争夺警徽。警长拥有 1.5 票权并能指定发言顺序。',
+    '现在开始第 1 天的警长竞选（此时尚未公布昨夜情况）。请决定你是否参选警长。',
     SCHEMA.sheriffDecide,
     validateSheriffDecide,
     mockResponse(ctx, 'sheriffDecide'),
-    TOKEN_CEILING,
   );
 }
 
-// ── 新增：警长竞选发言 ──
 export async function askSheriffSpeech(
   ctx: AgentContext,
 ): Promise<{ thinking: string; speech: string }> {
   return askValidated(
     ctx,
-    '你已成功参选警长。现在是你的竞选拉票发言阶段，请对全场发表你的公开宣言，为自己争取警徽。',
+    '你选择了参选警长。请向大家发表你的竞选发言。',
     SCHEMA.sheriffSpeech,
-    (raw) => validateSheriffSpeech(raw, ctx),
+    validateSpeech,
     mockResponse(ctx, 'sheriffSpeech'),
-    TOKEN_CEILING,
   );
 }
 
-// ── 新增：警徽投票 ──
 export async function askSheriffVote(
   ctx: AgentContext,
   candidates: number[],
@@ -760,135 +610,195 @@ export async function askSheriffVote(
   const extra: SheriffVoteValidateExtra = { candidates };
   return askValidated(
     ctx,
-    `目前上警候选人发言完毕，进入警徽公投阶段。**你只能投给以下候选人之一**（不能投给自己，也可以填 null 弃票）:${candidates.join('、')} 号。`,
+    `警长竞选发言已结束，请从以下候选人中投出你的一票：${candidates.join('、')} 号（也可填 null 弃票）。`,
     SCHEMA.sheriffVote,
     (raw) => validateSheriffVote(raw, ctx, extra),
-    mockResponse(ctx, 'sheriffVote'),
-    TOKEN_CEILING,
+    mockResponse(ctx, 'sheriffVote', candidates),
   );
 }
 
-// ── 新增：已死警长移交/撕毁警徽 ──
 export async function askSheriffAssign(
   ctx: AgentContext,
 ): Promise<{ thinking: string; target: number | null }> {
   return askValidated(
     ctx,
-    '你已出局，请决定将警徽移交给哪位活着的其他玩家（输入其座位号，他将成为新警长），或者你选择当场撕毁警徽（输入 null），撕毁后本局此后无警长。',
+    '你作为警长已出局。请决定将警徽移交给哪位存活玩家（填其座位号），或选择撕毁警徽（填 null）。',
     SCHEMA.sheriffAssign,
     (raw) => validateSheriffAssign(raw, ctx),
     mockResponse(ctx, 'sheriffAssign'),
-    TOKEN_CEILING,
   );
 }
 
-// ── 新增：警长指定今日发言顺序 ──
 export async function askSheriffChooseOrder(
   ctx: AgentContext,
 ): Promise<{ thinking: string; order: 'clockwise' | 'counter' }> {
   return askValidated(
     ctx,
-    '你是本局警长。在今天白天轮流发言开始前，你必须指定发言的方向。请输入 "clockwise" 代表从你的右手边（顺时针）开始发言；输入 "counter" 代表从你的左手边（逆时针）开始发言。你将作为最后一个归票人发言。',
+    '你是警长，请决定今天白天的发言方向："clockwise"（顺时针）或 "counter"（逆时针），你将作为最后一位发言。',
     SCHEMA.sheriffOrder,
     validateSheriffOrder,
     mockResponse(ctx, 'sheriffOrder'),
-    TOKEN_CEILING,
   );
 }
 
 // ============================================================
-// Mock 实现:LLM 没配置时用
+// 自然口吻的 Mock 响应（便于无 Key 时直接预览完整对局体验）
 // ============================================================
 type MockKind =
+  | 'introSpeech'
   | 'wolfDiscuss'
   | 'wolfDecide'
   | 'seer'
+  | 'guard'
   | 'witch'
+  | 'demonHunter'
   | 'speech'
   | 'vote'
   | 'lastWords'
   | 'hunterShoot'
-  | 'guard'
-  | 'replyDecide'
-  | 'replyVote'
-  | 'replySpeech'
-  | 'demonHunter'
   | 'sheriffDecide'
   | 'sheriffSpeech'
   | 'sheriffVote'
   | 'sheriffAssign'
   | 'sheriffOrder';
 
-function pickMockTarget(ctx: AgentContext, opts: { forbidWolfTeammate?: boolean } = {}): number {
+function pickMockTarget(
+  ctx: AgentContext,
+  opts: { forbidWolfTeammate?: boolean; mustBeInList?: number[] } = {},
+): number | null {
   const candidates = ctx.state.players.filter((p) => {
     if (!p.alive) return false;
     if (p.id === ctx.self.id) return false;
     if (opts.forbidWolfTeammate && ctx.self.role === 'wolf' && p.role === 'wolf') return false;
+    if (opts.mustBeInList && !opts.mustBeInList.includes(p.id)) return false;
     return true;
   });
-  if (candidates.length === 0) return ctx.self.id;
+  if (candidates.length === 0) return null;
   return candidates[Math.floor(Math.random() * candidates.length)].id;
 }
 
+const INTRO_LINES = [
+  '大家好，刚坐下来还有点没进入状态，先听听各位怎么说吧。',
+  '嗨，初次见面。说实话我还没太摸清大家说话的习惯，慢慢熟悉一下。',
+  '各位好，我拿到牌的时候心里还有点紧张，希望第一晚能平平安安的。',
+  '打个招呼，看着桌上一圈陌生人还挺奇妙的，先互相认识一下吧。',
+  '你好呀，我平时玩这种推理游戏不算熟练，待会儿要是想慢了别介意。',
+  '大家好，先记一下各位的座位号，等天亮了再一起慢慢聊。',
+  '刚刚坐定，脑子里还空空的，大家随意聊，我先多听多记。',
+  '初次见面，感觉每个人看起来都挺沉着的，真好奇等会儿会发生什么。',
+];
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mockResponse(ctx: AgentContext, kind: MockKind): any {
-  const pick = pickMockTarget(ctx, { forbidWolfTeammate: true });
-  const tag = `[mock:${ctx.self.id}号${ROLE_LABEL[ctx.self.role]}]`;
+function mockResponse(ctx: AgentContext, kind: MockKind, list?: number[]): any {
+  const pick = pickMockTarget(ctx, { forbidWolfTeammate: true, mustBeInList: list });
+  const anyAlive = pickMockTarget(ctx, { mustBeInList: list });
+  const fallbackTarget = pick ?? anyAlive ?? 1;
 
   switch (kind) {
+    case 'introSpeech': {
+      const line = INTRO_LINES[(ctx.self.id - 1) % INTRO_LINES.length];
+      return {
+        thinking: `刚拿到 ${ROLE_LABEL[ctx.self.role]} 牌，周围几个人都还不认识，先自然打个招呼观察一下氛围。`,
+        speech: line,
+      };
+    }
     case 'wolfDiscuss':
-      return { thinking: `${tag} 觉得 ${pick} 号像神,建议刀。`, proposal: `刀 ${pick} 号` };
+      return {
+        thinking: `现在信息不多，先跟队友商量一下，感觉 ${fallbackTarget} 号可以先留意。`,
+        proposal: `我倾向今晚看看 ${fallbackTarget} 号，你觉得呢？`,
+      };
     case 'wolfDecide':
-      return { thinking: `${tag} 拍板刀 ${pick}。`, target: pick };
+      return {
+        thinking: `综合刚才的讨论，今晚就选 ${fallbackTarget} 号吧。`,
+        target: fallbackTarget,
+      };
     case 'seer':
-      return { thinking: `${tag} 想看看 ${pick} 是不是狼。`, target: pick };
-    case 'witch':
-      return { thinking: `${tag} 先攒药观察。`, heal: false, poisonTarget: null };
+      return {
+        thinking: `对 ${fallbackTarget} 号有点好奇，今晚先查验一下他的身份。`,
+        target: fallbackTarget,
+      };
+    case 'guard': {
+      const gTarget =
+        ctx.self.lastGuardedTargetId === fallbackTarget ? null : fallbackTarget;
+      return {
+        thinking:
+          gTarget !== null
+            ? `直觉觉得 ${gTarget} 号今晚可能会被盯上，先护一下。`
+            : '上一晚刚守过同一位，今晚先空守观察一下。',
+        target: gTarget,
+      };
+    }
+    case 'witch': {
+      const killed = ctx.state.night.wolfKillTargetId;
+      const canHeal = !ctx.self.witchHealUsed && killed !== undefined && (killed !== ctx.self.id || ctx.state.day === 0);
+      if (canHeal && ctx.state.day === 0) {
+        return {
+          thinking: `第一晚就有人遇袭（${killed} 号），我手上有解药，先救下来看看情况吧。`,
+          heal: true,
+          poisonTarget: null,
+        };
+      }
+      return {
+        thinking: '局势还不算明朗，药先留着比较稳妥。',
+        heal: false,
+        poisonTarget: null,
+      };
+    }
+    case 'demonHunter':
+      return {
+        thinking: '把握还不够大，今晚先放弃狩猎，免得误伤。',
+        target: null,
+      };
     case 'speech':
       return {
-        thinking: `${tag} 怀疑 ${pick} 号。`,
-        speech: `我观察了一晚,我觉得 ${pick} 号发言有问题,先归一票看看。`,
+        thinking: `听了一圈下来信息还比较零散，对 ${fallbackTarget} 号的态度稍微有点拿不准。`,
+        speech: `我把前面几位的发言顺了一遍，暂时还没完全理清，不过 ${fallbackTarget} 号刚才的说法让我有点在意，想再听听大家的看法。`,
       };
     case 'vote':
-      return { thinking: `${tag} 投 ${pick}。`, target: pick, vote_speech: `我这一票一定要给 ${pick} 号，他很可疑！` };
+      return {
+        thinking: `结合刚才大家的发言，这一轮我倾向投给 ${fallbackTarget} 号。`,
+        target: pick ?? anyAlive,
+        vote_speech: anyAlive !== null ? `目前觉得 ${pick ?? anyAlive} 号疑点稍多一点。` : '暂时弃票。',
+      };
     case 'lastWords':
       return {
-        thinking: `${tag} 留点信息。`,
-        words: `我是 ${ROLE_LABEL[ctx.self.role]},怀疑 ${pick} 号。`,
+        thinking: '要离开桌边了，把我之前的怀疑如实留给剩下的人参考吧。',
+        words: `没想到这么快就出局了。我走之前最拿不准的还是 ${fallbackTarget} 号，大家后面可以多留意一下他的发言。`,
       };
     case 'hunterShoot':
-      return { thinking: `${tag} 带 ${pick}。`, target: pick };
-    case 'guard':
-      return { thinking: `${tag} 决定今晚守护 ${pick} 号。`, target: pick };
-    case 'replyDecide':
-      return { thinking: `${tag} 既然被艾特了，那我就顺坡公开回怼。`, wantReply: true };
-    case 'replyVote':
-      return { thinking: `${tag} 他既然想插话，那就让他说，多说多错嘛。`, approve: true };
-    case 'replySpeech':
-      return { thinking: `${tag} 发言回怼。`, speech: `你艾特我干啥？我觉得你的嫌疑比我大多了！` };
-    case 'demonHunter':
-      return { thinking: `${tag} 决定今晚狩猎 ${pick} 号。`, target: pick };
-    case 'sheriffDecide':
-      return { thinking: `${tag} 想要竞选警长。`, run: true };
-    case 'sheriffSpeech':
-      return { thinking: `${tag} 发竞选拉票宣言。`, speech: `我是好人，请大家把警徽投给我，我会积极带队！` };
-    case 'sheriffVote': {
-      const candidates = ctx.state.day_state.sheriffCandidates ?? [];
-      const validCandidates = candidates.filter((id) => id !== ctx.self.id);
-      const chosen = validCandidates.length > 0 ? validCandidates[Math.floor(Math.random() * validCandidates.length)] : null;
-      return { thinking: `${tag} 决定把警徽投给候选人 ${chosen}。`, target: chosen };
+      return {
+        thinking: `作为猎人，临走前还是觉得 ${fallbackTarget} 号最可疑。`,
+        target: anyAlive,
+      };
+    case 'sheriffDecide': {
+      // 约 35% 玩家参选，避免全员上警或无人上警
+      const wantToRun = ctx.self.id % 3 === 1;
+      return {
+        thinking: wantToRun
+          ? '试着竞选一下警长，看看能不能帮大家理一理节奏。'
+          : '刚开局我还不太摸得清局势，先在台下听听大家怎么说吧。',
+        wantToRun,
+      };
     }
+    case 'sheriffSpeech':
+      return {
+        thinking: '自然表达一下想法，争取大家的信任。',
+        speech: '我参选是想多记一下大家的发言顺序，方便一起把线索理顺，如果大家愿意信任我可以把票投给我。',
+      };
+    case 'sheriffVote':
+      return {
+        thinking: `刚才几位候选人里，觉得 ${fallbackTarget} 号听起来比较坦诚。`,
+        target: anyAlive,
+      };
     case 'sheriffAssign':
-      return { thinking: `${tag} 决定把警徽传给好人 ${pick}。`, target: pick };
+      return {
+        thinking: `警徽交给看起来相对稳重的 ${fallbackTarget} 号吧。`,
+        target: anyAlive,
+      };
     case 'sheriffOrder':
-      return { thinking: `${tag} 指定顺时针发言。`, order: 'clockwise' };
+      return {
+        thinking: '按顺时针顺序依次听大家说说吧。',
+        order: 'clockwise',
+      };
   }
-}
-
-// 让 unused PublicEvent 不被 TS 抱怨
-export type _unused = PublicEvent;
-
-// 供其他模块计算"应该看到的活着的非自身座位"用(暂留)
-export function _aliveTargets(ctx: AgentContext): number[] {
-  return aliveIds(ctx.state.players).filter((id) => id !== ctx.self.id);
 }

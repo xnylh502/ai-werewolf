@@ -1,10 +1,4 @@
-// 桌面动作特效层。
-// 叠在 table-ring 上方,根据当前 phase / state 渲染连线和粒子。
-//   - 白天投票:每个投票者 → 目标的箭头
-//   - 夜晚狼刀(god view):狼 → 目标的红色血迹连线
-//   - 夜晚女巫(god view):女巫 → 救/毒目标的光晕
-//   - 夜晚预言家(god view):预言家 → 查验目标的蓝色光线
-//   - 猎人开枪:猎人 → 目标的子弹轨迹
+// 桌面轨迹层：投票指向、上帝视角夜间行动轨迹（狼刀/预言查验/守卫/女巫/猎魔人）、猎人开枪。
 
 import { useMemo } from 'react';
 import type { GameState } from '../game/types';
@@ -12,19 +6,16 @@ import './ActionLayer.css';
 
 interface Props {
   state: GameState;
-  /** 容器尺寸,因为 SVG viewBox 用相对坐标计算 */
   godMode: boolean;
 }
 
 interface SeatPos {
   id: number;
-  // 相对中心,单位 % (50% 中心,座位在 ring-r 半径上)
-  // viewBox 是 100×100,所以中心在 (50, 50),座位距中心约 40 单位(对应 ring-r)
   x: number;
   y: number;
 }
 
-const SEAT_RADIUS = 40; // viewBox 单位
+const SEAT_RADIUS = 41;
 
 function computeSeats(playerCount: number): SeatPos[] {
   return Array.from({ length: playerCount }, (_, i) => {
@@ -41,69 +32,76 @@ export function ActionLayer({ state, godMode }: Props) {
   const seats = useMemo(() => computeSeats(state.players.length), [state.players.length]);
   const seatPos = (id: number) => seats[id - 1] ?? { id, x: 50, y: 50 };
 
-  // 决定渲染哪种特效
   const phase = state.phase;
   const isNight = phase.startsWith('night');
-  const isVotePhase = phase === 'day_vote' || phase === 'day_vote_pk';
+  const isVotePhase =
+    phase === 'day_vote' || phase === 'day_vote_pk' || phase === 'day_last_words_vote';
 
-  // ────── 投票连线 ──────
+  // 投票指向线（亮票后保留在放逐遗言阶段让观战者看清票型）
   const voteLines = useMemo(() => {
     if (!isVotePhase) return [];
-    const out: { from: SeatPos; to: SeatPos; voterId: number }[] = [];
+    const out: { from: SeatPos; to: SeatPos; voterId: number; isSheriff: boolean }[] = [];
     for (const [voterStr, targetId] of Object.entries(state.day_state.votes)) {
       if (targetId == null) continue;
       const voterId = Number(voterStr);
-      out.push({ from: seatPos(voterId), to: seatPos(targetId), voterId });
+      out.push({
+        from: seatPos(voterId),
+        to: seatPos(targetId),
+        voterId,
+        isSheriff: state.sheriffId === voterId,
+      });
     }
     return out;
-  }, [state.day_state.votes, isVotePhase, seats]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.day_state.votes, state.sheriffId, isVotePhase, seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ────── 夜晚 god view 特效 ──────
-  const wolfTargetLine = useMemo(() => {
-    if (!godMode || !isNight) return null;
-    const target = state.night.wolfKillTargetId;
-    if (target === undefined) return null;
+  // 夜晚狼刀（上帝视角）
+  const wolfLine = useMemo(() => {
+    if (!godMode || !isNight || state.night.wolfKillTargetId === undefined) return null;
     const wolves = state.players.filter((p) => p.alive && p.role === 'wolf');
     if (wolves.length === 0) return null;
-    return { from: wolves.map((w) => seatPos(w.id)), to: seatPos(target) };
+    return {
+      from: wolves.map((w) => seatPos(w.id)),
+      to: seatPos(state.night.wolfKillTargetId),
+    };
   }, [state.night.wolfKillTargetId, isNight, godMode, state.players, seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 夜晚预言家（上帝视角）
   const seerLine = useMemo(() => {
-    if (!godMode || !isNight) return null;
-    const target = state.night.seerCheckedId;
-    if (target === undefined) return null;
+    if (!godMode || !isNight || state.night.seerCheckedId === undefined) return null;
     const seer = state.players.find((p) => p.alive && p.role === 'seer');
     if (!seer) return null;
     return {
       from: seatPos(seer.id),
-      to: seatPos(target),
+      to: seatPos(state.night.seerCheckedId),
       isWolf: state.night.seerCheckedIsWolf,
     };
   }, [state.night.seerCheckedId, state.night.seerCheckedIsWolf, isNight, godMode, state.players, seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 夜晚守卫（上帝视角）
+  const guardPos = useMemo(() => {
+    if (!godMode || !isNight || state.night.guardTargetId === undefined) return null;
+    return seatPos(state.night.guardTargetId);
+  }, [state.night.guardTargetId, isNight, godMode, seats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 夜晚女巫救/毒（上帝视角）
   const witchHealPos = useMemo(() => {
-    if (!godMode || !isNight) return null;
-    if (!state.night.witchSavedTonight) return null;
-    const target = state.night.wolfKillTargetId;
-    if (target === undefined) return null;
-    return seatPos(target);
+    if (!godMode || !isNight || !state.night.witchSavedTonight || state.night.wolfKillTargetId === undefined) {
+      return null;
+    }
+    return seatPos(state.night.wolfKillTargetId);
   }, [state.night.witchSavedTonight, state.night.wolfKillTargetId, isNight, godMode, seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const witchPoisonPos = useMemo(() => {
-    if (!godMode || !isNight) return null;
-    const target = state.night.witchPoisonTargetId;
-    if (target === undefined) return null;
-    return seatPos(target);
+    if (!godMode || !isNight || state.night.witchPoisonTargetId === undefined) return null;
+    return seatPos(state.night.witchPoisonTargetId);
   }, [state.night.witchPoisonTargetId, isNight, godMode, seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ────── 猎人开枪轨迹(取最近一条 hunter_shot 事件) ──────
+  // 猎人开枪轨迹
   const hunterShot = useMemo(() => {
-    if (phase !== 'day_hunter_shoot' && phase !== 'game_over' && phase !== 'night_wolf')
-      return null;
+    if (phase !== 'day_hunter_shoot' && phase !== 'game_over' && phase !== 'night_wolf') return null;
     for (let i = state.publicLog.length - 1; i >= 0; i--) {
       const e = state.publicLog[i];
       if (e.kind === 'hunter_shot' && e.speakerId !== undefined && e.targetId !== undefined) {
-        // 只展示最近 1 天内的
         if (e.day < state.day - 1) return null;
         return { from: seatPos(e.speakerId), to: seatPos(e.targetId), key: i };
       }
@@ -112,61 +110,23 @@ export function ActionLayer({ state, godMode }: Props) {
   }, [state.publicLog, state.day, phase, seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <svg
-      className="action-layer"
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-      aria-hidden
-    >
+    <svg className="action-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
       <defs>
-        {/* 箭头标记 */}
-        <marker
-          id="arrow-vote"
-          viewBox="0 0 10 10"
-          refX="8"
-          refY="5"
-          markerWidth="5"
-          markerHeight="5"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="oklch(80% 0.16 60)" />
+        <marker id="arrow-vote" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 9 5 L 0 9 z" fill="hsl(36 62% 60%)" />
         </marker>
-        <marker
-          id="arrow-wolf"
-          viewBox="0 0 10 10"
-          refX="8"
-          refY="5"
-          markerWidth="4"
-          markerHeight="4"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="oklch(70% 0.22 25)" />
+        <marker id="arrow-wolf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse">
+          <path d="M 0 1 L 9 5 L 0 9 z" fill="hsl(8 58% 55%)" />
         </marker>
-        <marker
-          id="arrow-bullet"
-          viewBox="0 0 10 10"
-          refX="8"
-          refY="5"
-          markerWidth="5"
-          markerHeight="5"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="oklch(85% 0.16 60)" />
+        <marker id="arrow-bullet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 1 L 9 5 L 0 9 z" fill="hsl(32 72% 62%)" />
         </marker>
-        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="0.6" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
       </defs>
 
-      {/* 投票箭头 */}
       {voteLines.map((v, i) => (
         <line
           key={`vote-${v.voterId}-${i}`}
-          className="action-vote-line"
+          className={`action-vote-line ${v.isSheriff ? 'action-vote-line--sheriff' : ''}`}
           x1={v.from.x}
           y1={v.from.y}
           x2={v.to.x}
@@ -175,28 +135,21 @@ export function ActionLayer({ state, godMode }: Props) {
         />
       ))}
 
-      {/* 夜晚:狼刀连线(god view) */}
-      {wolfTargetLine?.from.map((f, i) => (
+      {wolfLine?.from.map((f, i) => (
         <line
           key={`wolf-${i}`}
           className="action-wolf-line"
           x1={f.x}
           y1={f.y}
-          x2={wolfTargetLine.to.x}
-          y2={wolfTargetLine.to.y}
+          x2={wolfLine.to.x}
+          y2={wolfLine.to.y}
           markerEnd="url(#arrow-wolf)"
         />
       ))}
-      {wolfTargetLine && (
-        <circle
-          className="action-wolf-target"
-          cx={wolfTargetLine.to.x}
-          cy={wolfTargetLine.to.y}
-          r="6"
-        />
+      {wolfLine && (
+        <circle className="action-wolf-target" cx={wolfLine.to.x} cy={wolfLine.to.y} r="5.5" />
       )}
 
-      {/* 夜晚:预言家查验(god view) */}
       {seerLine && (
         <>
           <line
@@ -210,29 +163,23 @@ export function ActionLayer({ state, godMode }: Props) {
             className={`action-seer-eye ${seerLine.isWolf ? 'is-wolf' : 'is-good'}`}
             cx={seerLine.to.x}
             cy={seerLine.to.y}
-            r="4"
-            filter="url(#glow)"
+            r="4.2"
           />
         </>
       )}
 
-      {/* 夜晚:女巫救人(god view) */}
+      {guardPos && (
+        <circle className="action-guard-ring" cx={guardPos.x} cy={guardPos.y} r="6.4" />
+      )}
+
       {witchHealPos && (
-        <g className="action-witch-heal" transform={`translate(${witchHealPos.x},${witchHealPos.y})`}>
-          <circle r="6" filter="url(#glow)" />
-          <text textAnchor="middle" y="1.6">＋</text>
-        </g>
+        <circle className="action-witch-heal" cx={witchHealPos.x} cy={witchHealPos.y} r="6" />
       )}
 
-      {/* 夜晚:女巫毒人(god view) */}
       {witchPoisonPos && (
-        <g className="action-witch-poison" transform={`translate(${witchPoisonPos.x},${witchPoisonPos.y})`}>
-          <circle r="6" filter="url(#glow)" />
-          <text textAnchor="middle" y="1.8">☠</text>
-        </g>
+        <circle className="action-witch-poison" cx={witchPoisonPos.x} cy={witchPoisonPos.y} r="6" />
       )}
 
-      {/* 猎人开枪轨迹 */}
       {hunterShot && (
         <line
           key={`hunter-${hunterShot.key}`}

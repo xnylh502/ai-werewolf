@@ -4,209 +4,223 @@
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
-  transition: background 1.2s var(--ease);
+  transition: background 1.1s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.scenery--night {
-  background:
-    radial-gradient(ellipse at 75% 22%, oklch(38% 0.1 240 / 0.45), transparent 45%),
-    radial-gradient(ellipse at 30% 90%, oklch(22% 0.05 280 / 0.6), transparent 50%),
-    linear-gradient(180deg, oklch(15% 0.04 270), oklch(11% 0.025 270) 60%, oklch(8% 0.02 280));
+/* 初临 / 准备：温润烛火沙龙感 */
+.scenery--intro {
+  background: radial-gradient(
+    ellipse 80% 75% at 50% 48%,
+    hsl(30 22% 17%) 0%,
+    hsl(28 16% 11%) 52%,
+    hsl(26 14% 7%) 100%
+  );
 }
 
+/* 白昼：晨雾与柔和琥珀阳光洒满木桌 */
 .scenery--day {
-  background:
-    radial-gradient(ellipse at 25% 18%, oklch(78% 0.15 70 / 0.5), transparent 45%),
-    radial-gradient(ellipse at 70% 85%, oklch(55% 0.08 200 / 0.35), transparent 55%),
-    linear-gradient(180deg, oklch(68% 0.08 220), oklch(72% 0.1 70) 55%, oklch(55% 0.13 50));
-}
-
-/* ============================================================
-   太阳 / 月亮
-   ============================================================ */
-.scenery__sun,
-.scenery__moon {
-  position: absolute;
-  border-radius: 50%;
-  transition: opacity 1s var(--ease), transform 1.2s var(--ease);
-}
-
-.scenery__sun {
-  width: 220px;
-  height: 220px;
-  top: -40px;
-  left: 8%;
   background: radial-gradient(
-    circle,
-    oklch(95% 0.15 80 / 0.95) 0%,
-    oklch(85% 0.2 60 / 0.6) 30%,
-    oklch(70% 0.2 50 / 0.1) 60%,
-    transparent 75%
+    ellipse 86% 80% at 46% 40%,
+    hsl(34 25% 21%) 0%,
+    hsl(30 18% 14%) 50%,
+    hsl(28 14% 9%) 100%
   );
-  filter: blur(2px);
-  opacity: 0;
-  transform: translateY(-30px) scale(0.85);
 }
 
-.scenery--day .scenery__sun {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  animation: sunBreath 8s ease-in-out infinite;
-}
-
-@keyframes sunBreath {
-  0%, 100% { filter: blur(2px) brightness(1); }
-  50% { filter: blur(3px) brightness(1.08); }
-}
-
-.scenery__moon {
-  width: 130px;
-  height: 130px;
-  top: 50px;
-  right: 10%;
+/* 深夜：冷冽松木墨灰与静谧月华（零紫光） */
+.scenery--night {
   background: radial-gradient(
-    circle at 35% 35%,
-    oklch(92% 0.02 230),
-    oklch(78% 0.04 230) 60%,
-    oklch(58% 0.05 230) 100%
+    ellipse 82% 78% at 50% 45%,
+    hsl(204 20% 13%) 0%,
+    hsl(208 18% 9%) 52%,
+    hsl(210 18% 6%) 100%
   );
-  box-shadow:
-    0 0 60px oklch(80% 0.1 230 / 0.4),
-    0 0 100px oklch(70% 0.12 250 / 0.2);
-  opacity: 0;
-  transform: translateY(-30px) scale(0.85);
 }
 
-.scenery--night .scenery__moon {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-.scenery__moon-crater {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: oklch(58% 0.04 230 / 0.5);
-}
-
-/* ============================================================
-   星星
-   ============================================================ */
-.scenery__stars {
-  position: absolute;
-  inset: 0 0 50% 0;
-  opacity: 0;
-  transition: opacity 1s var(--ease);
-}
-
-.scenery--night .scenery__stars {
-  opacity: 1;
-}
-
-.scenery__star {
-  position: absolute;
-  width: var(--star-size, 2px);
-  height: var(--star-size, 2px);
-  border-radius: 50%;
-  background: oklch(98% 0.02 230);
-  box-shadow: 0 0 4px oklch(98% 0.05 230 / 0.8);
-  animation: twinkle 3.6s ease-in-out infinite;
-}
-
-@keyframes twinkle {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 1; }
-}
-
-/* ============================================================
-   雾 / 云
-   ============================================================ */
-.scenery__mist {
-  position: absolute;
-  left: -20%;
-  width: 140%;
-  height: 100px;
-  background: radial-gradient(
-    ellipse at center,
-    oklch(95% 0.02 200 / 0.18) 0%,
-    transparent 60%
-  );
-  filter: blur(12px);
-  opacity: 0;
-  transition: opacity 1.2s var(--ease);
-}
-
-.scenery--day .scenery__mist {
-  opacity: 1;
-}
-
-.scenery__mist--a {
-  bottom: 35%;
-  animation: drift 28s ease-in-out infinite;
-}
-
-.scenery__mist--b {
-  bottom: 18%;
-  height: 80px;
-  animation: drift 36s ease-in-out infinite reverse;
-}
-
-@keyframes drift {
-  0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(40px); }
-}
-
-/* ============================================================
-   远景树影
-   ============================================================ */
-.scenery__trees {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 18%;
-  opacity: 0.7;
-  transition: color 1.2s var(--ease);
-}
-
-.scenery--night .scenery__trees {
-  color: oklch(8% 0.015 270);
-}
-
-.scenery--day .scenery__trees {
-  color: oklch(28% 0.07 140);
-}
-
-/* ============================================================
-   萤火虫(夜晚)
-   ============================================================ */
-.scenery__fireflies {
+.scenery__lamp {
   position: absolute;
   inset: 0;
-  opacity: 0;
-  transition: opacity 1s var(--ease);
+  transition: opacity 1.1s ease, background 1.1s ease;
 }
 
-.scenery--night .scenery__fireflies {
-  opacity: 1;
+.scenery--intro .scenery__lamp {
+  background: radial-gradient(
+    circle 440px at 50% 48%,
+    hsla(36 68% 62% / 0.14) 0%,
+    hsla(34 55% 48% / 0.05) 45%,
+    transparent 74%
+  );
 }
 
-.scenery__firefly {
+.scenery--day .scenery__lamp {
+  background: radial-gradient(
+    circle 520px at 44% 38%,
+    hsla(40 76% 74% / 0.16) 0%,
+    hsla(35 60% 56% / 0.06) 48%,
+    transparent 76%
+  );
+}
+
+.scenery--night .scenery__lamp {
+  background: radial-gradient(
+    circle 420px at 50% 46%,
+    hsla(202 38% 68% / 0.11) 0%,
+    hsla(204 30% 48% / 0.04) 48%,
+    transparent 74%
+  );
+}
+
+.scenery__ambient-glow {
   position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: oklch(88% 0.18 95);
-  box-shadow:
-    0 0 6px oklch(85% 0.2 95 / 0.9),
-    0 0 14px oklch(80% 0.2 95 / 0.5);
-  animation: firefly 6s ease-in-out infinite;
+  inset: 0;
+  background: radial-gradient(
+    circle 260px at 84% 16%,
+    hsla(38 60% 65% / 0.06) 0%,
+    transparent 70%
+  );
+  transition: opacity 1.1s ease;
 }
 
-@keyframes firefly {
-  0%, 100% { transform: translate(0, 0); opacity: 0.2; }
-  25% { transform: translate(40px, -20px); opacity: 1; }
-  50% { transform: translate(80px, 10px); opacity: 0.4; }
-  75% { transform: translate(40px, 30px); opacity: 0.8; }
+.scenery--night .scenery__ambient-glow {
+  background: radial-gradient(
+    circle 260px at 82% 16%,
+    hsla(204 42% 72% / 0.08) 0%,
+    transparent 70%
+  );
+}
+
+/* 圆桌本体：居中呈现优雅的实木/羊绒桌盘 */
+.scenery__table-surface {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(76vh, 660px);
+  height: min(76vh, 660px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 48% 44%,
+    hsla(32 20% 20% / 0.55) 0%,
+    hsla(28 16% 13% / 0.62) 64%,
+    hsla(26 14% 9% / 0.72) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 hsla(38 40% 88% / 0.10),
+    inset 0 -24px 60px hsla(24 30% 3% / 0.45),
+    0 30px 90px hsla(24 30% 2% / 0.58);
+  transition: background 1.1s ease, box-shadow 1.1s ease;
+}
+
+.scenery--night .scenery__table-surface {
+  background: radial-gradient(
+    circle at 50% 46%,
+    hsla(204 20% 15% / 0.62) 0%,
+    hsla(208 18% 10% / 0.72) 64%,
+    hsla(210 18% 6% / 0.82) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 hsla(202 36% 80% / 0.09),
+    inset 0 -24px 60px hsla(210 30% 2% / 0.6),
+    0 30px 90px hsla(210 35% 2% / 0.7);
+}
+
+.scenery__table-ring {
+  position: absolute;
+  border-radius: 50%;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition: border-color 1s ease;
+}
+
+.scenery__table-ring--outer {
+  width: 98%;
+  height: 98%;
+  border: 1px solid hsla(38 42% 72% / 0.16);
+}
+
+.scenery__table-ring--mid {
+  width: 86%;
+  height: 86%;
+  border: 1px solid hsla(38 42% 72% / 0.08);
+}
+
+.scenery__table-ring--inner {
+  width: 60%;
+  height: 60%;
+  border: 1px solid hsla(38 42% 72% / 0.11);
+}
+
+.scenery--night .scenery__table-ring--outer {
+  border-color: hsla(202 36% 74% / 0.14);
+}
+
+.scenery--night .scenery__table-ring--mid {
+  border-color: hsla(202 36% 74% / 0.07);
+}
+
+.scenery--night .scenery__table-ring--inner {
+  border-color: hsla(202 36% 74% / 0.10);
+}
+
+.scenery__compass {
+  position: absolute;
+  inset: 3%;
+  width: 94%;
+  height: 94%;
+  color: hsla(38 42% 72% / 0.32);
+  transition: color 1s ease;
+}
+
+.scenery--night .scenery__compass {
+  color: hsla(202 36% 74% / 0.25);
+}
+
+/* 悬浮微光尘 */
+.scenery__motes {
+  position: absolute;
+  inset: 0;
+}
+
+.scenery__mote {
+  position: absolute;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: hsla(38 72% 78% / 0.32);
+  animation: mote-drift 12s ease-in-out infinite;
+}
+
+.scenery--night .scenery__mote {
+  background: hsla(200 45% 82% / 0.28);
+}
+
+@keyframes mote-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.12;
+  }
+  50% {
+    transform: translate3d(12px, -18px, 0);
+    opacity: 0.52;
+  }
+}
+
+/* 细微纸墨/木纹噪点肌理 */
+.scenery__grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.032;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.scenery__vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 52%,
+    hsla(24 20% 3% / 0.55) 100%
+  );
 }

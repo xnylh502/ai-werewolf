@@ -76,15 +76,9 @@ function getPool(name: SfxName): HTMLAudioElement[] {
   return pool;
 }
 
-/** 预加载所有音效(在用户首次交互后调一次,避免首次播放卡顿) */
+/** 按需懒加载音效，避免首次点击瞬间发出几十个并发音频请求 */
 export function preloadSfx(): void {
-  (Object.keys(FILES) as SfxName[]).forEach((name) => {
-    const pool = getPool(name);
-    pool.forEach((a) => {
-      // 触发浏览器去 fetch
-      a.load();
-    });
-  });
+  /* lazy-loaded in playSfx */
 }
 
 export function setSfxEnabled(v: boolean): void {

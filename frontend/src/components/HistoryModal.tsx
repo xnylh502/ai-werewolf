@@ -1,8 +1,6 @@
-// 历史对局列表 + 单局回放查看。
-// 列表显示:开始时间、获胜方、天数、最终存活情况。
-// 点开某局 → 加载完整 GameState → 把 publicLog 和 privateLog 全部呈现。
+// 历史对局回放弹窗：支持按天筛选回看，并在「实况剧本」与「上帝内心流」间清晰切换。
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   deleteReplay,
   fetchReplay,
@@ -10,7 +8,7 @@ import {
   type FullReplay,
   type ReplaySummary,
 } from '../state/replays';
-import { ROLE_LABEL } from '../game/types';
+import { PHASE_LABEL, ROLE_LABEL } from '../game/types';
 import './HistoryModal.css';
 
 interface Props {
@@ -40,7 +38,7 @@ export function HistoryModal({ open, onClose }: Props) {
   }
 
   async function removeReplay(id: string) {
-    if (!confirm('确认删除这局录像?')) return;
+    if (!confirm('确认删除这局录像？')) return;
     await deleteReplay(id);
     if (active?.summary.id === id) setActive(null);
     void refresh();
@@ -48,12 +46,14 @@ export function HistoryModal({ open, onClose }: Props) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="history" onClick={(e) => e.stopPropagation()}>
+      <div className="history" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="历史对局复盘">
         <header className="history__header">
-          <h2>历史对局</h2>
+          <h2>历史对局复盘</h2>
           <div className="history__header-right">
-            <button onClick={refresh}>刷新</button>
-            <button className="modal__close" onClick={onClose}>
+            <button type="button" onClick={refresh}>
+              刷新
+            </button>
+            <button type="button" className="ghost history__close" onClick={onClose} aria-label="关闭">
               ✕
             </button>
           </div>
@@ -61,9 +61,9 @@ export function HistoryModal({ open, onClose }: Props) {
 
         <div className="history__body">
           <div className="history__list">
-            {loading && <div className="history__hint">加载中…</div>}
+            {loading && <div className="history__hint">正在读取录像…</div>}
             {!loading && list.length === 0 && (
-              <div className="history__hint">还没有录像。结束一局游戏后会自动存档。</div>
+              <div className="history__hint">尚无存档对局。完成一局或重开中断局后会自动保存。</div>
             )}
             {list.map((s) => (
               <ReplayRow
@@ -78,9 +78,9 @@ export function HistoryModal({ open, onClose }: Props) {
 
           <div className="history__detail">
             {!active && !activeLoading && (
-              <div className="history__hint">从左边选一局开始回看。</div>
+              <div className="history__hint">从左侧选择一局，回看完整发言与思考轨迹。</div>
             )}
-            {activeLoading && <div className="history__hint">加载录像中…</div>}
+            {activeLoading && <div className="history__hint">正在加载对局…</div>}
             {active && !activeLoading && <ReplayDetail data={active} />}
           </div>
         </div>
@@ -105,25 +105,30 @@ function ReplayRow({
     .getHours()
     .toString()
     .padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
+
+  const winnerText =
+    summary.winner === 'wolf'
+      ? '狼人胜'
+      : summary.winner === 'good'
+        ? '好人胜'
+        : summary.winner === 'interrupted'
+          ? '中途存档'
+          : '未完结';
+
   return (
     <div className={`replay-row ${active ? 'active' : ''}`} onClick={onOpen}>
       <div className="replay-row__main">
         <div className="replay-row__title">
-          <span className={`winner-tag winner-${summary.winner}`}>
-            {summary.winner === 'wolf'
-              ? '🐺 狼胜'
-              : summary.winner === 'good'
-                ? '🌅 好人胜'
-                : summary.winner === 'interrupted'
-                  ? '⏸ 中断'
-                  : '— 未结束'}
+          <span className={`winner-tag winner-${summary.winner}`}>{winnerText}</span>
+          <span className="replay-row__days">
+            {summary.roles.length} 人 · {summary.totalDays} 天
           </span>
-          <span className="replay-row__days">{summary.totalDays} 天</span>
         </div>
         <div className="replay-row__date">{dateStr}</div>
       </div>
       <button
-        className="replay-row__delete"
+        type="button"
+        className="ghost replay-row__delete"
         onClick={(e) => {
           e.stopPropagation();
           onDelete();
@@ -138,54 +143,115 @@ function ReplayRow({
 
 function ReplayDetail({ data }: { data: FullReplay }) {
   const { summary, state } = data;
+  const [view, setView] = useState<'public' | 'thoughts'>('public');
+  const [dayFilter, setDayFilter] = useState<number | 'all'>('all');
+
+  const days = useMemo(() => {
+    const s = new Set<number>();
+    state.publicLog.forEach((e) => s.add(e.day));
+    state.privateLog.forEach((t) => s.add(t.day));
+    return Array.from(s).sort((a, b) => a - b);
+  }, [state]);
+
+  const filteredPublic = useMemo(
+    () =>
+      state.publicLog.filter(
+        (e) => e.kind !== 'phase_change' && (dayFilter === 'all' || e.day === dayFilter),
+      ),
+    [state.publicLog, dayFilter],
+  );
+
+  const filteredThoughts = useMemo(
+    () => state.privateLog.filter((t) => dayFilter === 'all' || t.day === dayFilter),
+    [state.privateLog, dayFilter],
+  );
+
   return (
     <div className="replay-detail">
       <div className="replay-detail__roles">
-        <div className="replay-detail__roles-title">最终身份</div>
+        <div className="replay-detail__section-title">本局身份揭晓</div>
         <div className="replay-detail__roles-grid">
           {summary.roles.map((r) => (
-            <div key={r.id} className={`replay-role role-${r.role}`}>
-              <span className="replay-role__id">{r.id}号</span>
-              <span className="replay-role__label">{ROLE_LABEL[r.role as keyof typeof ROLE_LABEL]}</span>
-              <span className={`replay-role__status ${r.survived ? 'alive' : 'dead'}`}>
-                {r.survived ? '存活' : '阵亡'}
+            <div key={r.id} className={`replay-role ${!r.survived ? 'is-dead' : ''}`}>
+              <span className="replay-role__id">{r.id} 号</span>
+              <span className={`replay-role__label role-${r.role}`}>
+                {ROLE_LABEL[r.role as keyof typeof ROLE_LABEL] ?? r.role}
               </span>
+              <span className="replay-role__status">{r.survived ? '存活' : '出局'}</span>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="replay-detail__log">
-        <div className="replay-detail__log-title">公开日志</div>
-        {state.publicLog.map((e, i) => (
-          <div key={i} className={`replay-log replay-log--${e.kind}`}>
-            {e.kind === 'phase_change' ? (
-              <span className="replay-log__phase">第{e.day}天 · {e.text}</span>
-            ) : (
-              <>
-                {e.speakerId !== undefined && (
-                  <span className="replay-log__id">{e.speakerId}号</span>
-                )}
-                <span className="replay-log__text">{e.text}</span>
-              </>
-            )}
-          </div>
-        ))}
+      <div className="replay-detail__toolbar">
+        <div className="replay-detail__mode-tabs">
+          <button
+            type="button"
+            className={view === 'public' ? 'active' : ''}
+            onClick={() => setView('public')}
+          >
+            公开实况（{filteredPublic.length}）
+          </button>
+          <button
+            type="button"
+            className={view === 'thoughts' ? 'active' : ''}
+            onClick={() => setView('thoughts')}
+          >
+            上帝内心流（{filteredThoughts.length}）
+          </button>
+        </div>
+
+        <div className="replay-detail__days">
+          <button
+            type="button"
+            className={dayFilter === 'all' ? 'active' : ''}
+            onClick={() => setDayFilter('all')}
+          >
+            全部
+          </button>
+          {days.map((d) => (
+            <button
+              type="button"
+              key={d}
+              className={dayFilter === d ? 'active' : ''}
+              onClick={() => setDayFilter(d)}
+            >
+              {d === 0 ? '序幕' : `第 ${d} 天`}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="replay-detail__log">
-        <div className="replay-detail__log-title">上帝视角思考流</div>
-        {state.privateLog.map((t, i) => (
-          <div key={i} className="replay-thought">
-            <div className="replay-thought__head">
-              <span className="replay-thought__id">{t.playerId}号</span>
-              <span className="replay-thought__phase">第{t.day}天 · {t.phase}</span>
+      {view === 'public' ? (
+        <div className="replay-detail__stream">
+          {filteredPublic.length === 0 && <div className="history__hint">该时段暂无公开记录。</div>}
+          {filteredPublic.map((e, i) => (
+            <div key={i} className={`replay-item replay-item--${e.kind}`}>
+              <span className="replay-item__tag">
+                {e.day === 0 ? '序幕' : `D${e.day}`}
+                {e.speakerId !== undefined ? ` · ${e.speakerId}号` : ''}
+              </span>
+              <span className="replay-item__text">{e.text}</span>
             </div>
-            {t.action && <div className="replay-thought__action">{t.action}</div>}
-            <div className="replay-thought__body">{t.thinking}</div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="replay-detail__stream">
+          {filteredThoughts.length === 0 && <div className="history__hint">该时段暂无思考记录。</div>}
+          {filteredThoughts.map((t, i) => (
+            <div key={i} className="replay-thought">
+              <div className="replay-thought__head">
+                <span className="replay-thought__id">{t.playerId} 号</span>
+                <span className="replay-thought__phase">
+                  {t.day === 0 ? '序幕' : `第 ${t.day} 天`} · {PHASE_LABEL[t.phase] ?? t.phase}
+                </span>
+              </div>
+              {t.action && <div className="replay-thought__act">{t.action}</div>}
+              <div className="replay-thought__body">{t.thinking}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

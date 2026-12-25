@@ -1,36 +1,38 @@
-// 设置弹窗:LLM 预设库(CRUD) + 玩家分配 + 游戏控制 + 规则速查。
+// 设置弹窗：模型与座位分配 + 板子与核心规则 + 观战与音效 + 当前规则速览。
 
 import { useState } from 'react';
 import type { AppSettings } from '../state/settings';
 import { MOCK_ASSIGNMENT, PERSONALITY_NONE, PERSONALITY_RANDOM } from '../state/settings';
-import { PERSONALITIES } from '../game/rules';
+import {
+  NINE_PLAYER_ROLES,
+  PERSONALITIES,
+  SEVEN_PLAYER_ROLES,
+  TWELVE_PLAYER_ROLES,
+} from '../game/rules';
 import type { LLMPreset, PresetsApi } from '../state/presets';
-import { RULES, SEVEN_PLAYER_ROLES, NINE_PLAYER_ROLES, TWELVE_PLAYER_ROLES } from '../game/rules';
 import type { Role } from '../game/types';
 import { ROLE_LABEL } from '../game/types';
+import { RoleIcon } from './RoleIcon';
 import './SettingsModal.css';
 
-const AVAILABLE_ROLES: Role[] = ['wolf', 'villager', 'seer', 'witch', 'hunter', 'guard', 'idiot', 'demon_hunter'];
-
-type TabId = 'ai' | 'game' | 'control' | 'av' | 'rules';
-const TABS: { id: TabId; icon: string; label: string }[] = [
-  { id: 'ai', icon: '🤖', label: 'AI 配置' },
-  { id: 'game', icon: '🎮', label: '对局 / 性格' },
-  { id: 'control', icon: '⚙️', label: '游戏控制' },
-  { id: 'av', icon: '🔊', label: '音效 / 画面' },
-  { id: 'rules', icon: '📖', label: '规则速查' },
+const AVAILABLE_ROLES: Role[] = [
+  'wolf',
+  'villager',
+  'seer',
+  'witch',
+  'hunter',
+  'guard',
+  'idiot',
+  'demon_hunter',
 ];
 
-const ROLE_ICONS: Record<Role, string> = {
-  wolf: '🐺',
-  villager: '🧑',
-  seer: '🔮',
-  witch: '🧪',
-  hunter: '🔫',
-  guard: '🛡️',
-  idiot: '🤡',
-  demon_hunter: '🎖️',
-};
+type TabId = 'ai' | 'board' | 'view' | 'rules';
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'ai', label: '模型与座位' },
+  { id: 'board', label: '板子与规则' },
+  { id: 'view', label: '观战与音效' },
+  { id: 'rules', label: '当前规则' },
+];
 
 interface Props {
   open: boolean;
@@ -52,26 +54,72 @@ export function SettingsModal({
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('ai');
-
   const [benchmarkResults, setBenchmarkResults] = useState<
     Record<string, { testing: boolean; latency?: number; error?: string }>
   >({});
   const [benchmarking, setBenchmarking] = useState(false);
 
+  if (!open) return null;
+
+  const gameSize = settings.useCustomRoles
+    ? Math.max(3, settings.customRoles.length)
+    : settings.gameSize ?? 7;
+  const seatIds = Array.from({ length: gameSize }, (_, i) => i + 1);
+
+  const customRoles = settings.customRoles ?? [];
+  const roleCounts: Record<Role, number> = {
+    wolf: 0,
+    villager: 0,
+    seer: 0,
+    witch: 0,
+    hunter: 0,
+    guard: 0,
+    idiot: 0,
+    demon_hunter: 0,
+  };
+  for (const r of customRoles) {
+    if (roleCounts[r] !== undefined) roleCounts[r] += 1;
+  }
+
+  const godCount =
+    roleCounts.seer +
+    roleCounts.witch +
+    roleCounts.hunter +
+    roleCounts.guard +
+    roleCounts.idiot +
+    roleCounts.demon_hunter;
+
+  const validationErrors: string[] = [];
+  if (settings.useCustomRoles) {
+    if (roleCounts.wolf === 0) validationErrors.push('至少需要配置 1 名狼人');
+    if (godCount + roleCounts.villager === 0) validationErrors.push('至少需要配置 1 名好人');
+    if (customRoles.length < 3) validationErrors.push('总人数不能少于 3 人');
+    if (customRoles.length > 16) validationErrors.push('建议总人数不超过 16 人以保持桌面清晰');
+  }
+
+  function handleAddRole(role: Role) {
+    const nextRoles = [...customRoles, role];
+    onChange({ customRoles: nextRoles, gameSize: nextRoles.length });
+  }
+
+  function handleRemoveRole(role: Role) {
+    const idx = customRoles.indexOf(role);
+    if (idx === -1) return;
+    const nextRoles = [...customRoles];
+    nextRoles.splice(idx, 1);
+    onChange({ customRoles: nextRoles, gameSize: nextRoles.length });
+  }
+
+  function assignAll(presetId: string) {
+    const next: Record<number, string> = {};
+    for (const id of seatIds) next[id] = presetId;
+    onChange({ playerAssignments: next });
+  }
+
   async function testPresetSpeed(preset: LLMPreset) {
-    setBenchmarkResults((prev) => ({
-      ...prev,
-      [preset.id]: { testing: true },
-    }));
+    setBenchmarkResults((prev) => ({ ...prev, [preset.id]: { testing: true } }));
     const startTime = Date.now();
     const controller = new AbortController();
-
-    // 这是"连通性 + 首字节延迟"测试,不是"等模型说完"测试。
-    // 推理模型(DeepSeek V4 / GLM / Kimi)首字节可能要十几~几十秒,之前 8 秒硬超时 +
-    // max_tokens:5 + 只认 content 字段,会把这些健康模型全误判成失败(它们那几个 token
-    // 都花在 reasoning_content 上,content 是空的)。
-    // 现在改成:流式请求,一收到任意字节(思考 reasoning 或正文 content)就算"活着、连通",
-    // 立刻记录首字节耗时并掐断连接(省额度)。只有 60 秒内一个字节都没有才算真失败。
     const timer = setTimeout(() => controller.abort(), 60_000);
     let gotByte = false;
 
@@ -86,25 +134,17 @@ export function SettingsModal({
           model: preset.model.trim(),
           messages: [{ role: 'user', content: '你好' }],
           temperature: 0.1,
-          max_tokens: 50,
+          max_tokens: 40,
           stream: true,
         }),
       });
 
-      if (!resp.ok) {
+      if (!resp.ok || !resp.body) {
         const text = await resp.text().catch(() => '');
         clearTimeout(timer);
         setBenchmarkResults((prev) => ({
           ...prev,
-          [preset.id]: { testing: false, error: `HTTP ${resp.status}: ${text.slice(0, 40)}` },
-        }));
-        return;
-      }
-      if (!resp.body) {
-        clearTimeout(timer);
-        setBenchmarkResults((prev) => ({
-          ...prev,
-          [preset.id]: { testing: false, error: '无响应体' },
+          [preset.id]: { testing: false, error: `HTTP ${resp.status}: ${text.slice(0, 48)}` },
         }));
         return;
       }
@@ -129,13 +169,14 @@ export function SettingsModal({
             const delta = ev.choices?.[0]?.delta ?? {};
             if (
               (typeof delta.content === 'string' && delta.content.length > 0) ||
-              (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0)
+              (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) ||
+              (typeof delta.reasoning === 'string' && delta.reasoning.length > 0)
             ) {
               gotByte = true;
               break;
             }
           } catch {
-            /* SSE 残片,忽略 */
+            /* ignore partial chunk */
           }
         }
         if (gotByte) break;
@@ -143,29 +184,24 @@ export function SettingsModal({
 
       clearTimeout(timer);
       const duration = Date.now() - startTime;
-      // 已确认活着,优雅关闭流,不再继续吐字浪费额度
       await reader.cancel().catch(() => {});
 
-      if (gotByte) {
-        setBenchmarkResults((prev) => ({
-          ...prev,
-          [preset.id]: { testing: false, latency: duration },
-        }));
-      } else {
-        setBenchmarkResults((prev) => ({
-          ...prev,
-          [preset.id]: { testing: false, error: '流已结束但无任何字节' },
-        }));
-      }
-    } catch (err: any) {
+      setBenchmarkResults((prev) => ({
+        ...prev,
+        [preset.id]: gotByte
+          ? { testing: false, latency: duration }
+          : { testing: false, error: '连接结束但未收到输出' },
+      }));
+    } catch (err) {
       clearTimeout(timer);
-      // reader.cancel() / 成功后掐断也可能走到这里,但那时 gotByte 已 true 且结果已写好,
-      // 别用错误覆盖成功结果。
       if (gotByte) return;
       const isAbort = err instanceof Error && err.name === 'AbortError';
       setBenchmarkResults((prev) => ({
         ...prev,
-        [preset.id]: { testing: false, error: isAbort ? '超时(60s 无任何响应)' : err?.message || '异常' },
+        [preset.id]: {
+          testing: false,
+          error: isAbort ? '超时（60s 无响应）' : err instanceof Error ? err.message : '请求异常',
+        },
       }));
     }
   }
@@ -173,594 +209,459 @@ export function SettingsModal({
   async function handleBenchmarkAll() {
     if (benchmarking) return;
     setBenchmarking(true);
-    // 一次性并发测所有预设。串行版本耗时 = ∑(每个首字节延迟),N 个模型几十秒起步;
-    // 并发版本耗时 ≈ 最慢那个那一份。后端 undici 池子有 64 路连接,16~20 个模型同时
-    // 探活完全够用;testPresetSpeed 内部各自管理自己的 timer/controller,互不干扰。
-    // 用 allSettled:任意一个 reject 不影响其它结果(理论上 testPresetSpeed 不会抛,
-    // 错误都写进了 benchmarkResults,这里只是双保险)。
     await Promise.allSettled(presetsApi.presets.map((p) => testPresetSpeed(p)));
     setBenchmarking(false);
   }
 
-  if (!open) return null;
-
-  const gameSize = settings.gameSize ?? 7;
-  const seatCount = gameSize;
-  const seatIds = Array.from({ length: seatCount }, (_, i) => i + 1);
-
-  const customRoles = settings.customRoles ?? [];
-  const roleCounts: Record<Role, number> = {
-    wolf: 0,
-    villager: 0,
-    seer: 0,
-    witch: 0,
-    hunter: 0,
-    guard: 0,
-    idiot: 0,
-    demon_hunter: 0,
-  };
-  for (const r of customRoles) {
-    if (roleCounts[r] !== undefined) {
-      roleCounts[r]++;
-    }
-  }
-
-  function handleAddRole(role: Role) {
-    const nextRoles = [...customRoles, role];
-    onChange({
-      customRoles: nextRoles,
-      gameSize: nextRoles.length,
-    });
-  }
-
-  function handleRemoveRole(role: Role) {
-    const idx = customRoles.indexOf(role);
-    if (idx !== -1) {
-      const nextRoles = [...customRoles];
-      nextRoles.splice(idx, 1);
-      onChange({
-        customRoles: nextRoles,
-        gameSize: nextRoles.length,
-      });
-    }
-  }
-
-  const validationErrors: string[] = [];
-  if (roleCounts.wolf === 0) {
-    validationErrors.push('必须配置至少一名狼人！');
-  }
-  const godCount = roleCounts.seer + roleCounts.witch + roleCounts.hunter + roleCounts.guard + roleCounts.idiot + roleCounts.demon_hunter;
-  if (godCount + roleCounts.villager === 0) {
-    validationErrors.push('必须配置至少一名好人！');
-  } else {
-    if (godCount === 0 || roleCounts.villager === 0) {
-      validationErrors.push('建议神职与平民都至少配置一名，防开局直接屠边结束！');
-    }
-  }
-  if (customRoles.length < 3) {
-    validationErrors.push('总人数不能少于 3 人！');
-  }
-  if (customRoles.length > 18) {
-    validationErrors.push('人数超过 18 人可能会造成座位严重拥挤！');
-  }
-
-  function assignAll(presetId: string) {
-    const next: Record<number, string> = {};
-    for (const id of seatIds) next[id] = presetId;
-    onChange({ playerAssignments: next });
-  }
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <header className="modal__header">
-          <h2>设置</h2>
-          <button className="modal__close" onClick={onClose}>
+      <div className="settings-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="对局设置">
+        <header className="settings-modal__header">
+          <h2>圆桌设置</h2>
+          <button type="button" className="ghost settings-modal__close" onClick={onClose} aria-label="关闭设置">
             ✕
           </button>
         </header>
 
-        <div className="modal__layout">
-          <nav className="modal__tabnav">
+        <div className="settings-modal__body">
+          <nav className="settings-modal__nav">
             {TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
-                className={`modal__tab ${activeTab === t.id ? 'active' : ''}`}
+                className={`settings-modal__nav-item ${activeTab === t.id ? 'active' : ''}`}
                 onClick={() => setActiveTab(t.id)}
               >
-                <span className="modal__tab-icon">{t.icon}</span>
-                <span className="modal__tab-label">{t.label}</span>
+                {t.label}
               </button>
             ))}
           </nav>
 
-          <div className="modal__panes">
-
-        {/* ────── AI 配置库 ────── */}
-        {activeTab === 'ai' && (
-        <section className="modal__section">
-          <div className="modal__section-head">
-            <h3>AI 配置库</h3>
-            {presetsApi.syncing && <span className="modal__syncing">同步中…</span>}
-          </div>
-          <p className="modal__hint">
-            保存多套 OpenAI 兼容配置(DeepSeek / Moonshot / OneAPI / Ollama …)。
-            存到 <code>backend/data/llm-presets.json</code>,清浏览器缓存也不会丢。
-          </p>
-
-          <div className="preset-benchmark-bar">
-            <button 
-              type="button" 
-              className={`preset-benchmark-btn ${benchmarking ? 'loading' : ''}`}
-              disabled={benchmarking || presetsApi.presets.length === 0}
-              onClick={handleBenchmarkAll}
-            >
-              {benchmarking ? '⚡ 正在跑数测试所有模型...' : '⚡ 一键所有模型跑数测速'}
-            </button>
-            <span className="preset-benchmark-hint">（串行测试每个模型的网络连通状态与响应耗时）</span>
-          </div>
-
-          <div className="preset-list">
-            {presetsApi.presets.length === 0 && !creating && (
-              <div className="preset-empty">
-                还没有任何配置 —— 点下面"添加新配置"先建一个。
-              </div>
-            )}
-            {presetsApi.presets.map((p) =>
-              editingId === p.id ? (
-                <PresetForm
-                  key={p.id}
-                  initial={p}
-                  onSave={(patch) => {
-                    presetsApi.update(p.id, patch);
-                    setEditingId(null);
-                  }}
-                  onCancel={() => setEditingId(null)}
-                />
-              ) : (
-                <PresetRow
-                  key={p.id}
-                  preset={p}
-                  inUseCount={countSeatsUsing(settings.playerAssignments, p.id)}
-                  benchmark={benchmarkResults[p.id]}
-                  onEdit={() => setEditingId(p.id)}
-                  onDelete={() => {
-                    if (confirm(`确认删除配置「${p.name}」?`)) presetsApi.remove(p.id);
-                  }}
-                />
-              ),
-            )}
-            {creating ? (
-              <PresetForm
-                onSave={(p) => {
-                  const created = presetsApi.add(p);
-                  // 首次添加自动把所有座位都分给它
-                  if (presetsApi.presets.length === 0) assignAll(created.id);
-                  setCreating(false);
-                }}
-                onCancel={() => setCreating(false)}
-              />
-            ) : (
-              <button className="preset-add" onClick={() => setCreating(true)}>
-                + 添加新配置
-              </button>
-            )}
-          </div>
-        </section>
-
-        )}
-
-        {/* ────── 游戏人数配置 ────── */}
-        {activeTab === 'game' && (
-        <section className="modal__section">
-          <h3>对局板子与身份配置</h3>
-          <p className="modal__hint">
-            切换不同人数的经典板子，或自由自定义身份与配比。修改后点击下方的“重新开局”生效。
-          </p>
-          
-          <div className="board-config">
-            <div className="board-config__tabs">
-              <button
-                type="button"
-                className={`board-config__tab ${!settings.useCustomRoles ? 'active' : ''}`}
-                onClick={() => onChange({ useCustomRoles: false })}
-              >
-                经典板子
-              </button>
-              <button
-                type="button"
-                className={`board-config__tab ${settings.useCustomRoles ? 'active' : ''}`}
-                onClick={() => {
-                  if (!settings.customRoles || settings.customRoles.length === 0) {
-                    const currentRoles = settings.gameSize === 9 
-                      ? NINE_PLAYER_ROLES 
-                      : settings.gameSize === 12 
-                      ? TWELVE_PLAYER_ROLES 
-                      : SEVEN_PLAYER_ROLES;
-                    onChange({
-                      useCustomRoles: true,
-                      customRoles: [...currentRoles],
-                      gameSize: currentRoles.length,
-                    });
-                  } else {
-                    onChange({ useCustomRoles: true });
-                  }
-                }}
-              >
-                🛠️ 完全自定义
-              </button>
-            </div>
-
-            {!settings.useCustomRoles ? (
-              <div style={{ marginTop: '0.4rem' }}>
-                <select
-                  value={settings.gameSize ?? 7}
-                  onChange={(e) => {
-                    const newSize = Number(e.target.value);
-                    onChange({ gameSize: newSize });
-                  }}
-                  className="board-config__select"
-                >
-                  <option value={7}>7 人标准局 (2狼 / 2民 / 3神职[预、女、猎])</option>
-                  <option value={9}>9 人标准局 (3狼 / 3民 / 3神职[预、女、猎])</option>
-                  <option value={12}>12 人巅峰局 (4狼 / 4民 / 4神职[预、女、猎、魔])</option>
-                </select>
-              </div>
-            ) : (
-              <div className="custom-board">
-                <div className="custom-board__roles-grid">
-                  {AVAILABLE_ROLES.map((role) => {
-                    const count = roleCounts[role];
-                    const label = ROLE_LABEL[role];
-                    const icon = ROLE_ICONS[role];
-                    return (
-                      <div key={role} className="custom-role-row">
-                        <div className="custom-role-row__info">
-                          <span className="custom-role-row__icon">{icon}</span>
-                          <span className="custom-role-row__label">{label}</span>
-                        </div>
-                        <div className="custom-role-row__actions">
-                          <button
-                            type="button"
-                            disabled={count <= 0}
-                            onClick={() => handleRemoveRole(role)}
-                            className="custom-role-btn"
-                          >
-                            -
-                          </button>
-                          <span className="custom-role-count">{count}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleAddRole(role)}
-                            className="custom-role-btn"
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* 仪表盘 */}
-                <div className="custom-dashboard">
-                  <div className="custom-dashboard__title">📊 当前身份配比报告</div>
-                  <div className="custom-dashboard__stats">
-                    <div className="custom-stat-card wolf">
-                      <div className="custom-stat-card__val">{roleCounts.wolf}</div>
-                      <div className="custom-stat-card__lbl">狼人</div>
-                    </div>
-                    <div className="custom-stat-card villager">
-                      <div className="custom-stat-card__val">{roleCounts.villager}</div>
-                      <div className="custom-stat-card__lbl">平民</div>
-                    </div>
-                    <div className="custom-stat-card god">
-                      <div className="custom-stat-card__val">
-                        {roleCounts.seer + roleCounts.witch + roleCounts.hunter + roleCounts.guard + roleCounts.idiot + roleCounts.demon_hunter}
-                      </div>
-                      <div className="custom-stat-card__lbl">神职</div>
-                    </div>
-                    <div className="custom-stat-card total">
-                      <div className="custom-stat-card__val">{customRoles.length}</div>
-                      <div className="custom-stat-card__lbl">总人数</div>
-                    </div>
+          <div className="settings-modal__content">
+            {/* ── 1. 模型与座位 ── */}
+            {activeTab === 'ai' && (
+              <>
+                <section className="settings-section">
+                  <div className="settings-section__head">
+                    <h3>模型预设库</h3>
+                    {presetsApi.syncing && <span className="settings-badge">同步中…</span>}
+                    <button
+                      type="button"
+                      className="settings-sm-btn"
+                      disabled={benchmarking || presetsApi.presets.length === 0}
+                      onClick={handleBenchmarkAll}
+                    >
+                      {benchmarking ? '并发测速中…' : '并发检测首字延迟'}
+                    </button>
                   </div>
+                  <p className="settings-hint">
+                    支持任何 OpenAI 兼容接口（DeepSeek / OpenAI / Claude 代理 / Kimi / Ollama 等），持久保存在本地{' '}
+                    <code>backend/data/llm-presets.json</code>。
+                  </p>
 
-                  {/* 校验警告 */}
-                  {validationErrors.length > 0 && (
-                    <div className="custom-dashboard__warnings">
-                      {validationErrors.map((err, idx) => (
-                        <div key={idx} className="custom-warning-item">
-                          ⚠️ {err}
-                        </div>
+                  <div className="preset-list">
+                    {presetsApi.presets.length === 0 && !creating && (
+                      <div className="preset-empty">暂未添加模型配置，当前将使用内置 Mock 演示。</div>
+                    )}
+                    {presetsApi.presets.map((p) =>
+                      editingId === p.id ? (
+                        <PresetForm
+                          key={p.id}
+                          initial={p}
+                          onSave={(patch) => {
+                            presetsApi.update(p.id, patch);
+                            setEditingId(null);
+                          }}
+                          onCancel={() => setEditingId(null)}
+                        />
+                      ) : (
+                        <PresetRow
+                          key={p.id}
+                          preset={p}
+                          inUseCount={Object.values(settings.playerAssignments).filter((v) => v === p.id).length}
+                          benchmark={benchmarkResults[p.id]}
+                          onEdit={() => setEditingId(p.id)}
+                          onDelete={() => {
+                            if (confirm(`确认删除预设「${p.name}」？`)) presetsApi.remove(p.id);
+                          }}
+                        />
+                      ),
+                    )}
+
+                    {creating ? (
+                      <PresetForm
+                        onSave={(p) => {
+                          const created = presetsApi.add(p);
+                          if (presetsApi.presets.length === 0) assignAll(created.id);
+                          setCreating(false);
+                        }}
+                        onCancel={() => setCreating(false)}
+                      />
+                    ) : (
+                      <button type="button" className="preset-add-btn" onClick={() => setCreating(true)}>
+                        + 添加模型预设
+                      </button>
+                    )}
+                  </div>
+                </section>
+
+                <section className="settings-section">
+                  <h3>座位模型分配（共 {gameSize} 座）</h3>
+                  <p className="settings-hint">
+                    为不同座位指派不同模型，可以观察它们在不加人设约束下的原生推理与风格碰撞。
+                  </p>
+                  {presetsApi.presets.length > 0 && (
+                    <div className="quick-row">
+                      <span>一键填充：</span>
+                      {presetsApi.presets.map((p) => (
+                        <button key={p.id} type="button" className="settings-sm-btn" onClick={() => assignAll(p.id)}>
+                          全座用「{p.name}」
+                        </button>
                       ))}
+                      <button type="button" className="settings-sm-btn" onClick={() => assignAll(MOCK_ASSIGNMENT)}>
+                        全座 Mock
+                      </button>
                     </div>
                   )}
-                </div>
-              </div>
+
+                  <div className="seat-grid">
+                    {seatIds.map((id) => {
+                      const current = settings.playerAssignments[id] ?? MOCK_ASSIGNMENT;
+                      return (
+                        <div key={id} className="seat-assign-row">
+                          <span className="seat-assign-row__id">{id} 号</span>
+                          <select
+                            value={current}
+                            onChange={(e) =>
+                              onChange({
+                                playerAssignments: {
+                                  ...settings.playerAssignments,
+                                  [id]: e.target.value,
+                                },
+                              })
+                            }
+                          >
+                            <option value={MOCK_ASSIGNMENT}>Mock（本地演示）</option>
+                            {presetsApi.presets.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} · {p.model}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* ── 2. 板子与规则 ── */}
+            {activeTab === 'board' && (
+              <>
+                <section className="settings-section">
+                  <h3>人数与身份配置</h3>
+                  <div className="seg-tabs">
+                    <button
+                      type="button"
+                      className={!settings.useCustomRoles ? 'active' : ''}
+                      onClick={() => onChange({ useCustomRoles: false })}
+                    >
+                      标准板子
+                    </button>
+                    <button
+                      type="button"
+                      className={settings.useCustomRoles ? 'active' : ''}
+                      onClick={() => {
+                        if (!settings.customRoles || settings.customRoles.length === 0) {
+                          const base =
+                            settings.gameSize === 9
+                              ? NINE_PLAYER_ROLES
+                              : settings.gameSize === 12
+                                ? TWELVE_PLAYER_ROLES
+                                : SEVEN_PLAYER_ROLES;
+                          onChange({
+                            useCustomRoles: true,
+                            customRoles: [...base],
+                            gameSize: base.length,
+                          });
+                        } else {
+                          onChange({ useCustomRoles: true });
+                        }
+                      }}
+                    >
+                      自定义配比
+                    </button>
+                  </div>
+
+                  {!settings.useCustomRoles ? (
+                    <select
+                      value={settings.gameSize}
+                      onChange={(e) => {
+                        const nextSize = Number(e.target.value);
+                        onChange({
+                          gameSize: nextSize,
+                          enableSheriff: nextSize >= 9,
+                        });
+                      }}
+                    >
+                      <option value={7}>7 人标准局（2 狼 / 2 民 / 预言家·女巫·猎人）</option>
+                      <option value={9}>9 人标准局（3 狼 / 3 民 / 预言家·女巫·猎人）</option>
+                      <option value={12}>12 人标准局（4 狼 / 4 民 / 预言家·女巫·猎人·猎魔人）</option>
+                    </select>
+                  ) : (
+                    <div className="custom-roles">
+                      <div className="custom-roles__grid">
+                        {AVAILABLE_ROLES.map((role) => (
+                          <div key={role} className="custom-role-item">
+                            <div className="custom-role-item__name">
+                              <RoleIcon role={role} size={22} />
+                              <span>{ROLE_LABEL[role]}</span>
+                            </div>
+                            <div className="custom-role-item__ctrl">
+                              <button
+                                type="button"
+                                disabled={roleCounts[role] <= 0}
+                                onClick={() => handleRemoveRole(role)}
+                              >
+                                −
+                              </button>
+                              <span className="custom-role-item__cnt">{roleCounts[role]}</span>
+                              <button type="button" onClick={() => handleAddRole(role)}>
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="custom-roles__summary">
+                        狼人 {roleCounts.wolf} · 平民 {roleCounts.villager} · 神职 {godCount} · 共 {customRoles.length} 人
+                      </div>
+                      {validationErrors.length > 0 && (
+                        <div className="custom-roles__err">
+                          {validationErrors.map((e, i) => (
+                            <div key={i}>{e}</div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                <section className="settings-section">
+                  <h3>对局体验开关</h3>
+                  <label className="toggle-row">
+                    <div>
+                      <div className="toggle-row__title">开局「初临圆桌」破冰环节</div>
+                      <div className="toggle-row__desc">
+                        第一夜前每人自然打一声招呼，增强刚坐上陌生圆桌的初见与探索感
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableFirstMeet}
+                      onChange={(e) => onChange({ enableFirstMeet: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="toggle-row">
+                    <div>
+                      <div className="toggle-row__title">第 1 天警长竞选（1.5 票权）</div>
+                      <div className="toggle-row__desc">
+                        在公布第一夜死讯之前进行警长竞选与投票，警长可决定发言顺序
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.enableSheriff}
+                      onChange={(e) => onChange({ enableSheriff: e.target.checked })}
+                    />
+                  </label>
+
+                  <label className="toggle-row">
+                    <div>
+                      <div className="toggle-row__title">出局后向全场翻牌公开身份</div>
+                      <div className="toggle-row__desc">
+                        默认关闭（标准暗牌推理，AI 与非上帝视角均无法从出局者身上直接看到身份）
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.revealRoleOnDeath}
+                      onChange={(e) => onChange({ revealRoleOnDeath: e.target.checked })}
+                    />
+                  </label>
+                </section>
+
+                <section className="settings-section">
+                  <h3>表达倾向（默认原生本色，建议保持空白）</h3>
+                  <p className="settings-hint">
+                    默认不附加任何性格标签，避免 AI 刻意表演。如需微调某座位的表达偏好，可在此单独指定。
+                  </p>
+                  <div className="quick-row">
+                    <button
+                      type="button"
+                      className="settings-sm-btn"
+                      onClick={() => {
+                        const next: Record<number, string> = {};
+                        for (const id of seatIds) next[id] = PERSONALITY_NONE;
+                        onChange({ personalityAssignments: next });
+                      }}
+                    >
+                      全座恢复原生本色
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-sm-btn"
+                      onClick={() => {
+                        const next: Record<number, string> = {};
+                        for (const id of seatIds) next[id] = PERSONALITY_RANDOM;
+                        onChange({ personalityAssignments: next });
+                      }}
+                    >
+                      全座随机轻微倾向
+                    </button>
+                  </div>
+                  <div className="seat-grid">
+                    {seatIds.map((id) => (
+                      <div key={`p-${id}`} className="seat-assign-row">
+                        <span className="seat-assign-row__id">{id} 号</span>
+                        <select
+                          value={settings.personalityAssignments[id] ?? PERSONALITY_NONE}
+                          onChange={(e) =>
+                            onChange({
+                              personalityAssignments: {
+                                ...settings.personalityAssignments,
+                                [id]: e.target.value,
+                              },
+                            })
+                          }
+                        >
+                          <option value={PERSONALITY_NONE}>原生本色（推荐）</option>
+                          <option value={PERSONALITY_RANDOM}>随机轻微倾向</option>
+                          {PERSONALITIES.map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* ── 3. 观战与音效 ── */}
+            {activeTab === 'view' && (
+              <section className="settings-section">
+                <h3>观战与音效</h3>
+                <label className="slider-field">
+                  <div className="slider-field__head">
+                    <span>自动推进步间停顿</span>
+                    <span className="slider-field__val">{(settings.autoPlaySpeedMs / 1000).toFixed(1)} 秒</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={600}
+                    max={5000}
+                    step={200}
+                    value={settings.autoPlaySpeedMs}
+                    onChange={(e) => onChange({ autoPlaySpeedMs: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="toggle-row">
+                  <div>
+                    <div className="toggle-row__title">上帝视角</div>
+                    <div className="toggle-row__desc">显示全部真实身份、夜间连线与内心独白流</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.godMode}
+                    onChange={(e) => onChange({ godMode: e.target.checked })}
+                  />
+                </label>
+
+                <label className="toggle-row">
+                  <div>
+                    <div className="toggle-row__title">座位下方常驻思考摘要小签</div>
+                    <div className="toggle-row__desc">仅在上帝视角生效，开启后会在座位下方叠一层简短内心备注</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showThoughtBubbles}
+                    onChange={(e) => onChange({ showThoughtBubbles: e.target.checked })}
+                  />
+                </label>
+
+                <label className="toggle-row">
+                  <div>
+                    <div className="toggle-row__title">对局音效</div>
+                    <div className="toggle-row__desc">昼夜交替、投票、出局与终局轻提示音</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.soundEnabled}
+                    onChange={(e) => onChange({ soundEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <label className="slider-field">
+                  <div className="slider-field__head">
+                    <span>音效音量</span>
+                    <span className="slider-field__val">{Math.round(settings.soundVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(settings.soundVolume * 100)}
+                    onChange={(e) => onChange({ soundVolume: Number(e.target.value) / 100 })}
+                  />
+                </label>
+              </section>
+            )}
+
+            {/* ── 4. 当前规则速览 ── */}
+            {activeTab === 'rules' && (
+              <section className="settings-section">
+                <h3>当前板子规则说明</h3>
+                <ul className="rules-list">
+                  <li>
+                    <strong>胜负判定（屠边）</strong>：杀光全部狼人则好人获胜；杀光全部平民或全部神职则狼人获胜。
+                  </li>
+                  <li>
+                    <strong>同时暗投</strong>：白天发言结束后所有有投票权的存活玩家独立暗投，同时亮票结算；平票后仅平票候选人再次申辩，其余有票玩家再投，再次平票则无人出局。
+                  </li>
+                  <li>
+                    <strong>女巫规则</strong>：解药与毒药各一次，同晚不可同时使用；仅第一夜可自救，解药用完后不再知晓当晚遇袭目标。
+                  </li>
+                  <li>
+                    <strong>猎人与守卫</strong>：被女巫毒死的猎人不能开枪；守卫不可连续两晚守护同一人，若同守同救同一目标则冲突出局。
+                  </li>
+                  <li>
+                    <strong>白痴与猎魔人</strong>：白痴首次被投票放逐直接翻牌免死并失去投票权；猎魔人免疫狼刀，第二夜起可狩猎，猎狼则狼死，猎好人则自噬。
+                  </li>
+                  <li>
+                    <strong>原生态对话</strong>：系统只向 AI 告知客观板子规则与场上公开事实，不注入黑话词典或表演指令，也绝不篡改神职或玩家的正常发言。
+                  </li>
+                </ul>
+              </section>
             )}
           </div>
-        </section>
+        </div>
 
-        )}
-
-        {/* ────── 性格分配(导演手动控盘) ────── */}
-        {activeTab === 'game' && (
-        <section className="modal__section">
-          <h3>性格分配(可选 · 由你决定)</h3>
-          <p className="modal__hint">
-            这一局**导演的你**决定谁有什么性格、谁完全没性格。
-            <br />
-            • <strong>「无」</strong> = 该座位本局没有性格设定,AI 按它自己的默认状态发挥
-            <br />
-            • <strong>「🎲 随机」</strong> = 开局从池子里随机抽一个塞给他
-            <br />
-            • <strong>具体性格名</strong> = 直接指定。同一性格可以重复用到多个座位。
-            <br />
-            性格只影响 AI 的语气和表演方式,不改变游戏规则。**改动需要重新开局才生效。**
-          </p>
-
-          <div className="quick-assign">
-            <span className="quick-assign__label">快捷:</span>
-            <button
-              onClick={() => {
-                const next: Record<number, string> = {};
-                for (const id of seatIds) next[id] = PERSONALITY_NONE;
-                onChange({ personalityAssignments: next });
-              }}
-            >
-              全部清空(无性格)
-            </button>
-            <button
-              onClick={() => {
-                const next: Record<number, string> = {};
-                for (const id of seatIds) next[id] = PERSONALITY_RANDOM;
-                onChange({ personalityAssignments: next });
-              }}
-            >
-              全部随机
-            </button>
-          </div>
-
-          <div className="assign-grid">
-            {seatIds.map((id) => {
-              const current = settings.personalityAssignments?.[id] ?? PERSONALITY_NONE;
-              return (
-                <div key={`pers-${id}`} className="assign-row">
-                  <span className="assign-row__seat">{id} 号</span>
-                  <select
-                    value={current}
-                    onChange={(e) =>
-                      onChange({
-                        personalityAssignments: {
-                          ...(settings.personalityAssignments ?? {}),
-                          [id]: e.target.value,
-                        },
-                      })
-                    }
-                  >
-                    <option value={PERSONALITY_NONE}>— 无(默认) —</option>
-                    <option value={PERSONALITY_RANDOM}>🎲 随机</option>
-                    {PERSONALITIES.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              );
-            })}
-          </div>
-
-          {(() => {
-            const current = settings.personalityAssignments ?? {};
-            const focusedName = seatIds
-              .map((id) => current[id])
-              .find((v) => v && v !== PERSONALITY_NONE && v !== PERSONALITY_RANDOM);
-            const focused = focusedName ? PERSONALITIES.find((p) => p.name === focusedName) : undefined;
-            if (!focused) return null;
-            return (
-              <div className="modal__hint" style={{ marginTop: '0.5rem' }}>
-                <strong>性格预览 · {focused.name}</strong>:{focused.desc}
-              </div>
-            );
-          })()}
-        </section>
-
-        )}
-
-        {/* ────── 玩家分配 ────── */}
-        {activeTab === 'ai' && (
-        <section className="modal__section">
-          <h3>玩家分配</h3>
-          <p className="modal__hint">
-            给各座位分配 LLM 配置。选 Mock 表示走本地假数据，不调 LLM。当前板子有 {settings.gameSize ?? 7} 个座位。
-          </p>
-
-          {presetsApi.presets.length > 0 && (
-            <div className="quick-assign">
-              <span className="quick-assign__label">快速分配:</span>
-              {presetsApi.presets.map((p) => (
-                <button key={p.id} onClick={() => assignAll(p.id)}>
-                  全部用「{p.name}」
-                </button>
-              ))}
-              <button onClick={() => assignAll(MOCK_ASSIGNMENT)}>全部 Mock</button>
-            </div>
-          )}
-
-          <div className="assign-grid">
-            {seatIds.map((id) => {
-              const current = settings.playerAssignments[id] ?? MOCK_ASSIGNMENT;
-              const preset = presetsApi.presets.find((p) => p.id === current);
-              const isMissing = current !== MOCK_ASSIGNMENT && !preset;
-              return (
-                <div key={id} className="assign-row">
-                  <span className="assign-row__seat">{id} 号</span>
-                  <select
-                    value={current}
-                    onChange={(e) =>
-                      onChange({
-                        playerAssignments: {
-                          ...settings.playerAssignments,
-                          [id]: e.target.value,
-                        },
-                      })
-                    }
-                  >
-                    <option value={MOCK_ASSIGNMENT}>🎭 Mock(无 AI)</option>
-                    {presetsApi.presets.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} · {p.model}
-                      </option>
-                    ))}
-                    {isMissing && (
-                      <option value={current}>(已删除的配置)</option>
-                    )}
-                  </select>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        )}
-
-        {/* ────── 游戏控制 ────── */}
-        {activeTab === 'control' && (
-        <section className="modal__section">
-          <h3>游戏控制</h3>
-          <label className="modal__field">
-            <span>自动推进速度</span>
-            <div className="modal__slider">
-              <input
-                type="range"
-                min={300}
-                max={4000}
-                step={100}
-                value={settings.autoPlaySpeedMs}
-                onChange={(e) => onChange({ autoPlaySpeedMs: Number(e.target.value) })}
-              />
-              <span className="modal__slider-value">{settings.autoPlaySpeedMs} ms</span>
-            </div>
-          </label>
-          <label className="modal__toggle-row">
-            <span>上帝视角(显示身份 + 私密思考)</span>
-            <input
-              type="checkbox"
-              checked={settings.godMode}
-              onChange={(e) => onChange({ godMode: e.target.checked })}
-            />
-          </label>
-          <label className="modal__toggle-row">
-            <span>座位下方显示思考气泡</span>
-            <input
-              type="checkbox"
-              checked={settings.showThoughtBubbles}
-              onChange={(e) => onChange({ showThoughtBubbles: e.target.checked })}
-            />
-          </label>
-        </section>
-        )}
-
-        {/* ────── 音效 / 画面 ────── */}
-        {activeTab === 'av' && (
-        <section className="modal__section">
-          <h3>音效 / 画面</h3>
-          <label className="modal__toggle-row">
-            <span>🔊 游戏音效(职位音 / 投票 / 死讯 / 终局)</span>
-            <input
-              type="checkbox"
-              checked={settings.soundEnabled !== false}
-              onChange={(e) => onChange({ soundEnabled: e.target.checked })}
-            />
-          </label>
-          <label className="modal__field">
-            <span>音效音量</span>
-            <div className="modal__slider">
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={Math.round((settings.soundVolume ?? 0.6) * 100)}
-                onChange={(e) => onChange({ soundVolume: Number(e.target.value) / 100 })}
-              />
-              <span className="modal__slider-value">
-                {Math.round((settings.soundVolume ?? 0.6) * 100)}%
-              </span>
-            </div>
-          </label>
-          <label className="modal__toggle-row">
-            <span>头像漫游巡游（闲置时离席随风飘移）</span>
-            <input
-              type="checkbox"
-              checked={settings.roamingEnabled ?? true}
-              onChange={(e) => onChange({ roamingEnabled: e.target.checked })}
-            />
-          </label>
-          <div className="modal__field" style={{ gap: '0.15rem' }}>
-            <span>控制天气（AI 会感知下雨并进行打伞）</span>
-            <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.2rem' }}>
-              <button
-                type="button"
-                className={settings.weather === 'sunny' ? 'primary' : ''}
-                onClick={() => onChange({ weather: 'sunny' })}
-                style={{ flex: 1, fontSize: '0.78rem', padding: '0.45rem' }}
-              >
-                ☀️ 晴空万里
-              </button>
-              <button
-                type="button"
-                className={settings.weather === 'rainy' ? 'primary' : ''}
-                onClick={() => onChange({ weather: 'rainy' })}
-                style={{ flex: 1, fontSize: '0.78rem', padding: '0.45rem' }}
-              >
-                🌧️ 暴雨倾盆
-              </button>
-            </div>
-          </div>
-        </section>
-        )}
-
-        {/* ────── 规则速查 ────── */}
-        {activeTab === 'rules' && (
-        <section className="modal__section">
-          <h3>规则速查</h3>
-          <ul className="modal__rules">
-            <li>
-              身份配置:{settings.useCustomRoles
-                ? Object.entries(roleCounts)
-                    .filter(([, c]) => c > 0)
-                    .map(([r, c]) => `${c} 个${ROLE_LABEL[r as Role]}`)
-                    .join(' / ')
-                : gameSize === 7
-                ? '2 狼人 / 2 平民 / 1 预言家 / 1 女巫 / 1 猎人'
-                : gameSize === 9
-                ? '3 狼人 / 3 平民 / 1 预言家 / 1 女巫 / 1 猎人'
-                : '4 狼人 / 4 平民 / 1 预言家 / 1 女巫 / 1 猎人 / 1 猎魔人'}
-            </li>
-            <li>胜负:屠边 — 杀光所有狼 / 杀光所有平民 / 杀光所有神职</li>
-            {(settings.useCustomRoles ? roleCounts.guard > 0 : false) && (
-              <li>守卫规则:不能连续两晚守同一个人;与解药撞车将奶穿致死</li>
-            )}
-            <li>女巫首夜可自救:{RULES.witchCanSelfHealFirstNight ? '是' : '否'}</li>
-            <li>同晚可救+毒:{RULES.witchCanHealAndPoisonSameNight ? '是' : '否'}</li>
-            <li>被毒死的猎人不能开枪:{RULES.hunterCannotShootIfPoisoned ? '是' : '否'}</li>
-            <li>平票进 PK:{RULES.pkOnTie ? '是' : '否'},再平则都不死</li>
-            <li>每人发言上限约 {RULES.maxSpeechChars} 字</li>
-          </ul>
-        </section>
-        )}
-
-          </div>{/* .modal__panes */}
-        </div>{/* .modal__layout */}
-
-        <footer className="modal__footer">
-          <span className="modal__footer-hint">改了板子 / 身份 / 性格后,需要重新开局才生效</span>
-          <button className="primary" onClick={onRestart}>
-            🔄 重新开局(打乱身份)
+        <footer className="settings-modal__footer">
+          <span className="settings-hint">修改板子、规则开关或风格倾向后，点击重新洗牌开局生效。</span>
+          <button
+            type="button"
+            className="primary"
+            disabled={validationErrors.length > 0}
+            onClick={onRestart}
+          >
+            应用并重新洗牌开局
           </button>
         </footer>
       </div>
@@ -768,72 +669,47 @@ export function SettingsModal({
   );
 }
 
-function countSeatsUsing(assignments: Record<number, string>, presetId: string): number {
-  return Object.values(assignments).filter((v) => v === presetId).length;
-}
-
-// ============================================================
-// 子组件:单个预设的展示行
-// ============================================================
-interface PresetRowProps {
+// ── 子组件：预设条目与编辑表单 ──
+function PresetRow({
+  preset,
+  inUseCount,
+  benchmark,
+  onEdit,
+  onDelete,
+}: {
   preset: LLMPreset;
   inUseCount: number;
+  benchmark?: { testing: boolean; latency?: number; error?: string };
   onEdit: () => void;
   onDelete: () => void;
-  benchmark?: { testing: boolean; latency?: number; error?: string };
-}
-
-function PresetRow({ preset, inUseCount, onEdit, onDelete, benchmark }: PresetRowProps) {
-  let speedIndicator = null;
-  if (benchmark) {
-    if (benchmark.testing) {
-      speedIndicator = <span className="preset-benchmark-status testing">⚡ 测速中...</span>;
-    } else if (benchmark.error) {
-      speedIndicator = (
-        <span className="preset-benchmark-status error" title={benchmark.error}>
-          🔴 失败: {benchmark.error}
-        </span>
-      );
-    } else if (benchmark.latency !== undefined) {
-      // 这里的 ms 是"首字节延迟":从发请求到模型吐出第一个字。
-      // 推理模型这个值天然偏大(几秒很正常),只要绿了就代表连通可用。
-      const lat = benchmark.latency;
-      let cls = 'good';
-      let text = '极速';
-      if (lat > 12000) {
-        cls = 'slow';
-        text = '很慢但可用';
-      } else if (lat > 5000) {
-        cls = 'fair';
-        text = '偏慢';
-      } else if (lat > 2000) {
-        cls = 'fair';
-        text = '流畅';
-      }
-      speedIndicator = (
-        <span className={`preset-benchmark-status ${cls}`} title="首字节延迟:从发请求到吐出第一个字">
-          🟢 {text} (首字 {lat}ms)
-        </span>
-      );
-    }
-  }
-
+}) {
   return (
     <div className="preset-row">
-      <div className="preset-row__main">
-        <div className="preset-row__name">
-          {preset.name}
-          {inUseCount > 0 && <span className="preset-row__usage">{inUseCount} 座使用中</span>}
-          {speedIndicator}
+      <div className="preset-row__info">
+        <div className="preset-row__title">
+          <strong>{preset.name}</strong>
+          {inUseCount > 0 && <span className="settings-badge">{inUseCount} 座</span>}
+          {benchmark?.testing && <span className="bench-tag">测速中…</span>}
+          {benchmark?.error && (
+            <span className="bench-tag bench-tag--err" title={benchmark.error}>
+              失败：{benchmark.error}
+            </span>
+          )}
+          {benchmark?.latency !== undefined && (
+            <span className="bench-tag bench-tag--ok">首字 {benchmark.latency}ms</span>
+          )}
         </div>
         <div className="preset-row__meta">
-          <span className="preset-row__model">{preset.model}</span>
-          <span className="preset-row__url">{preset.baseURL}</span>
+          <span>{preset.model}</span>
+          <span>·</span>
+          <span>{preset.baseURL}</span>
         </div>
       </div>
       <div className="preset-row__actions">
-        <button onClick={onEdit}>编辑</button>
-        <button className="danger" onClick={onDelete}>
+        <button type="button" className="settings-sm-btn" onClick={onEdit}>
+          编辑
+        </button>
+        <button type="button" className="settings-sm-btn danger" onClick={onDelete}>
           删除
         </button>
       </div>
@@ -841,16 +717,15 @@ function PresetRow({ preset, inUseCount, onEdit, onDelete, benchmark }: PresetRo
   );
 }
 
-// ============================================================
-// 子组件:新增/编辑表单(可测试连接)
-// ============================================================
-interface PresetFormProps {
+function PresetForm({
+  initial,
+  onSave,
+  onCancel,
+}: {
   initial?: LLMPreset;
   onSave: (p: Omit<LLMPreset, 'id'>) => void;
   onCancel: () => void;
-}
-
-function PresetForm({ initial, onSave, onCancel }: PresetFormProps) {
+}) {
   const [name, setName] = useState(initial?.name ?? '');
   const [baseURL, setBaseURL] = useState(initial?.baseURL ?? 'https://api.deepseek.com');
   const [apiKey, setApiKey] = useState(initial?.apiKey ?? '');
@@ -858,19 +733,15 @@ function PresetForm({ initial, onSave, onCancel }: PresetFormProps) {
   const [testing, setTesting] = useState<null | { ok: boolean; msg: string }>(null);
 
   function save() {
-    if (!name.trim()) {
-      alert('请填写配置名称');
-      return;
-    }
-    if (!baseURL.trim() || !model.trim()) {
-      alert('Base URL 和 Model 都不能为空');
+    if (!name.trim() || !baseURL.trim() || !model.trim()) {
+      alert('请填写完整的配置名称、Base URL 与 Model');
       return;
     }
     onSave({ name, baseURL, apiKey, model });
   }
 
   async function test() {
-    setTesting({ ok: false, msg: '测试中…' });
+    setTesting({ ok: false, msg: '正在测试连通性…' });
     try {
       const resp = await fetch('/api/chat', {
         method: 'POST',
@@ -879,64 +750,55 @@ function PresetForm({ initial, onSave, onCancel }: PresetFormProps) {
           baseURL: baseURL.trim(),
           apiKey: apiKey.trim(),
           model: model.trim(),
-          messages: [{ role: 'user', content: '只回复:OK' }],
+          messages: [{ role: 'user', content: '只回复：OK' }],
           temperature: 0,
         }),
       });
       const text = await resp.text();
       if (!resp.ok) {
-        setTesting({ ok: false, msg: `失败 (${resp.status}): ${text.slice(0, 200)}` });
+        setTesting({ ok: false, msg: `失败（HTTP ${resp.status}）：${text.slice(0, 140)}` });
         return;
       }
       const data = JSON.parse(text);
       const out = data.choices?.[0]?.message?.content ?? '(空回复)';
-      setTesting({ ok: true, msg: `成功 · 回复:"${String(out).slice(0, 40)}"` });
+      setTesting({ ok: true, msg: `连通成功 · 回复：“${String(out).slice(0, 36)}”` });
     } catch (err) {
-      setTesting({ ok: false, msg: `异常:${err instanceof Error ? err.message : String(err)}` });
+      setTesting({ ok: false, msg: `异常：${err instanceof Error ? err.message : String(err)}` });
     }
   }
 
   return (
     <div className="preset-form">
-      <div className="preset-form__title">
-        {initial ? `编辑「${initial.name}」` : '新建配置'}
+      <div className="preset-form__grid">
+        <label>
+          <span>预设名称</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="如 DeepSeek / Claude" autoFocus />
+        </label>
+        <label>
+          <span>Model</span>
+          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" />
+        </label>
+        <label className="preset-form__full">
+          <span>Base URL</span>
+          <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} placeholder="https://api.deepseek.com" />
+        </label>
+        <label className="preset-form__full">
+          <span>API Key</span>
+          <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-..." />
+        </label>
       </div>
-      <label>
-        <span>配置名称</span>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="例如:DeepSeek 主号 / Claude via OneAPI"
-          autoFocus
-        />
-      </label>
-      <label>
-        <span>Base URL</span>
-        <input value={baseURL} onChange={(e) => setBaseURL(e.target.value)} />
-      </label>
-      <label>
-        <span>API Key</span>
-        <input
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder="sk-..."
-        />
-      </label>
-      <label>
-        <span>Model</span>
-        <input value={model} onChange={(e) => setModel(e.target.value)} />
-      </label>
       <div className="preset-form__actions">
-        <button className="primary" onClick={save}>
-          保存
+        <button type="button" className="primary" onClick={save}>
+          保存预设
         </button>
-        <button onClick={test}>测试连接</button>
-        <button onClick={onCancel}>取消</button>
+        <button type="button" onClick={test}>
+          测试连通
+        </button>
+        <button type="button" className="ghost" onClick={onCancel}>
+          取消
+        </button>
       </div>
-      {testing && (
-        <div className={`modal__test ${testing.ok ? 'ok' : 'err'}`}>{testing.msg}</div>
-      )}
+      {testing && <div className={`preset-form__test ${testing.ok ? 'is-ok' : 'is-err'}`}>{testing.msg}</div>}
     </div>
   );
 }

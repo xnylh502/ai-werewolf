@@ -234,12 +234,15 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     });
   }
 
-  // 智能修剪：若 baseURL 以 /v1 结尾，自动裁掉，防止后端硬拼接出 /v1/v1/chat/completions 的 404 地址
-  if (baseURL.endsWith('/v1')) {
-    baseURL = baseURL.slice(0, -3);
+  // 智能拼接 chat/completions：兼容 /v1、/v4（智谱）、/v1beta/openai（Gemini）及已含 /chat/completions 的地址
+  let url: string;
+  if (baseURL.endsWith('/chat/completions')) {
+    url = baseURL;
+  } else if (/\/v\d+(?:beta)?(?:\/openai)?$/i.test(baseURL)) {
+    url = `${baseURL}/chat/completions`;
+  } else {
+    url = `${baseURL}/v1/chat/completions`;
   }
-
-  const url = `${baseURL}/v1/chat/completions`;
   const controller = new AbortController();
   // 静默计时器:收到字节就重置,90 秒无字节才中断。流式管道里每块都会调 resetTimer()。
   let timer: ReturnType<typeof setTimeout> = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);

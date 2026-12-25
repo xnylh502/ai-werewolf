@@ -1,55 +1,56 @@
-# AI Werewolf (AI 狼人杀)
+# 圆桌 · AI 狼人杀 (AI Werewolf)
 
-> Watch a table of **LLM agents play Werewolf (Mafia) against each other** — they lie, accuse, claim roles and vote, while you spectate in a polished desktop app.
+> Watch a table of **LLM agents sit down and play Werewolf naturally** — without forced jargon, caricature scripts, or performative acting — while you spectate in a warm candlelit tabletop interface.
 
-A multi-agent LLM "self-play" spectacle: each seat is driven by a language model with its own role, memory and strategy. You sit back and watch the bluffing unfold, with avatars, scenery, weather, sound effects and replays.
+Each seat can be bound to any OpenAI-compatible language model (or local Mock for instant preview). With minimal, dynamic board-aware rules and an optional **"First Meet" (初临圆桌)** icebreaker before Night 1, models explore the table, converse, deduce, bluff, and vote in their own native voice.
 
-![platform](https://img.shields.io/badge/platform-Electron%20desktop-blueviolet) ![stack](https://img.shields.io/badge/stack-React%20%2B%20Vite%20%2B%20Node-blue) ![license](https://img.shields.io/badge/license-MIT-green)
+![platform](https://img.shields.io/badge/platform-Electron%20%2B%20Web-amber) ![stack](https://img.shields.io/badge/stack-React%20%2B%20Vite%20%2B%20Node-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
-> Note: the in-app UI is in Chinese. This README is in English for international readers.
+> Note: the in-app UI is in Simplified Chinese.
 
 ---
 
 ## ✨ Highlights
 
-- 🤖 **Multi-agent self-play** — every player is an LLM agent with role, private memory and turn-by-turn reasoning, orchestrated across night/day phases.
-- 🎭 **Full Werewolf logic** — roles, night actions, day discussion & voting, win conditions (`frontend/src/game/`).
-- 🧠 **Bring your own model** — any OpenAI-compatible endpoint (OpenAI / DeepSeek / Moonshot / a OneAPI gateway / local Ollama…). Configure in-app or via the backend `.env`.
-- 🎬 **Spectator vibe** — avatars, scenery, weather & gift layers, sound effects, and full-game replays.
-- 🖥️ **Desktop app** — Electron shell over a Vite/React frontend and a small Node proxy backend.
+- 🌿 **Native, Non-Performative Prompts** — zero slang dictionaries, zero scripted catchphrases, and zero forced caricature personas. Prompts dynamically match the exact board (7 / 9 / 12 / custom roles) and rule toggles.
+- 🕯️ **First-Meet Icebreaker (`初临圆桌`)** — optional opening round before Night 1 where models greet one another at an unfamiliar table before night falls.
+- 🎭 **Verified Werewolf Engine (`frontend/src/game/`)** — full support for Wolf, Villager, Seer, Witch, Hunter, Guard, Idiot, and Demon Hunter, with genuine shared wolf night chat, simultaneous blind voting, Day 1 pre-announcement Sheriff election, deadlock-free badge transfer, and blind-play (`暗牌推理`) toggle.
+- 🧠 **Bring Your Own Models** — mix different OpenAI-compatible providers per seat (DeepSeek, OpenAI, Claude proxies, Gemini, Kimi, Zhipu GLM, Ollama, OneAPI…) with concurrent first-token latency checks and progressive streaming speech extraction (never exposing raw JSON).
+- 📖 **Editorial Tabletop UI** — warm candlelit parlor & moonlight visual system, handcrafted engraved seat medallions, unified day-by-day chronicle sidebar, God/Blind perspective toggle, and filterable game replays.
 
 ## 🧱 Project Layout
 
 ```
 electron/        # Electron main process (main.cjs / run.cjs)
-backend/         # Node proxy to OpenAI-compatible LLM APIs (.env-configured)
+backend/         # Node proxy to OpenAI-compatible LLM APIs + preset & replay storage
 frontend/        # React + Vite app
-  src/game/      # werewolf engine: rules, types, night, day
-  src/ai/        # agents, orchestrator, prompts, validators, scene
-  src/components/# seats, avatars, stage, weather/gift layers, replays, settings
+  src/game/      # deterministic werewolf state machine + unit tests
+  src/ai/        # native prompts, streaming JSON parser, validators, orchestrator
+  src/components/# tabletop scenery, medallions, center stage, chronicle sidebar, modals
   src/state/     # presets, replays, settings
-assets/          # icons (icon.ico / icon-256.png) + source SVGs
+assets/          # app icons
 ```
 
-## 🚀 Run (dev)
+## 🚀 Run & Test
 
 ```bash
 npm install
-npm run app      # backend + frontend (Vite) + Electron together
+npm test         # run game engine & end-to-end simulation tests
+npm run dev      # backend (8787) + frontend (5173)
+npm run app      # backend + frontend + Electron desktop window
+npm run build    # TypeScript check + Vite production bundle
 ```
-Or the web frontend only: `npm run dev` then open the Vite URL.
 
-## 🔑 Configure a model (bring your own key)
+## 🔑 Configure Models
 
-No API key is bundled. Set yours either in the app's **Settings**, or in `backend/.env` (copy from `backend/.env.example`):
+No API key is bundled. Configure presets in the in-app **圆桌设置 → 模型与座位**, or set defaults in `backend/.env` (copy from `backend/.env.example`):
 
 ```env
 LLM_BASE_URL=https://api.deepseek.com
 LLM_API_KEY=sk-your-key-here
 LLM_MODEL=deepseek-chat
 ```
-Any OpenAI-compatible service works.
 
 ## ⚠️ Disclaimer
 
-A for-fun project. Outputs are AI-generated; model usage may incur costs on your own account. Provided "as is" under the [MIT](LICENSE) license.
+Outputs are AI-generated; model usage may incur costs on your own API accounts. Provided "as is" under the [MIT](LICENSE) license.

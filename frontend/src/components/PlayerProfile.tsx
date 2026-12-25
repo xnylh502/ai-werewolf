@@ -1,8 +1,8 @@
-// 玩家档案抽屉:点座位打开,从右侧滑入。
-// 显示这个玩家从开局到现在的全部:思考流、公开发言/投票/遗言、状态变化、AI 校验失败记录。
+// 玩家档案抽屉：点击任意座位从右侧滑入。
+// 完整支持全部 8 个角色、严格遵循暗牌模式，不向非上帝视角剧透死因与隐藏身份。
 
-import type { GameState, PublicEvent, PrivateThought } from '../game/types';
-import { ROLE_LABEL, PHASE_LABEL } from '../game/types';
+import type { GameState, PrivateThought, PublicEvent } from '../game/types';
+import { PHASE_LABEL, ROLE_LABEL } from '../game/types';
 import { Avatar } from './Avatar';
 import { RoleIcon } from './RoleIcon';
 import './PlayerProfile.css';
@@ -20,81 +20,162 @@ export function PlayerProfile({ state, selectedId, godMode, presetLabel, onClose
   const player = state.players.find((p) => p.id === selectedId);
   if (!player) return null;
 
-  const roleVisible = !player.alive || godMode;
+  const revealRoleOnDeath = state.options?.revealRoleOnDeath ?? false;
+  const roleVisible = godMode || (!player.alive && revealRoleOnDeath) || Boolean(player.idiotRevealed);
 
   const myThoughts: PrivateThought[] = state.privateLog.filter((t) => t.playerId === selectedId);
   const myPublic: PublicEvent[] = state.publicLog.filter(
-    (e) => e.speakerId === selectedId && e.kind !== 'phase_change',
+    (e) => e.speakerId === selectedId && (e.kind === 'speech' || e.kind === 'last_words' || e.kind === 'hunter_shot'),
   );
-  const votesGiven = state.publicLog.filter(
-    (e) => e.kind === 'vote' && e.speakerId === selectedId,
-  );
-  const votesReceived = state.publicLog.filter(
-    (e) => e.kind === 'vote' && e.targetId === selectedId,
-  );
+  const votesGiven = state.publicLog.filter((e) => e.kind === 'vote' && e.speakerId === selectedId);
+  const votesReceived = state.publicLog.filter((e) => e.kind === 'vote' && e.targetId === selectedId);
   const failures = myThoughts.filter((t) => t.action?.startsWith('⚠️'));
+
+  const statusText = player.alive
+    ? player.isSheriff
+      ? '在场 · 警长'
+      : player.idiotRevealed
+        ? '在场 · 已翻牌免死'
+        : '在场'
+    : godMode
+      ? `已出局（${deathLabel(player.deathReason)}）`
+      : '已出局';
 
   return (
     <>
       <div className="profile-backdrop" onClick={onClose} />
-      <aside className="profile" role="dialog">
+      <aside className="profile" role="dialog" aria-label={`${player.id} 号玩家档案`}>
         <header className="profile__header">
           <div className="profile__head-main">
-            <Avatar seatId={player.id} size={56} dim={!player.alive} />
+            <Avatar seatId={player.id} size={52} dim={!player.alive} />
             <div className="profile__head-text">
-              <div className="profile__name">{player.id} 号玩家</div>
+              <h3 className="profile__name">{player.id} 号玩家</h3>
               <div className="profile__sub">
-                {roleVisible ? ROLE_LABEL[player.role] : '身份未公开'} ·{' '}
-                {player.alive ? '存活' : `已阵亡(${deathLabel(player.deathReason)})`}
+                <span className={roleVisible ? `role-${player.role}` : ''}>
+                  {roleVisible ? ROLE_LABEL[player.role] : '身份未知'}
+                </span>
+                <span> · </span>
+                <span>{statusText}</span>
               </div>
-              {presetLabel && (
-                <div className="profile__model">
-                  {player.alive ? `🤖 ${presetLabel}` : `🤖 ${presetLabel} · 已离线`}
-                </div>
-              )}
+              {presetLabel && <div className="profile__model">模型：{presetLabel}</div>}
             </div>
           </div>
           <div className="profile__head-actions">
-            {roleVisible && <RoleIcon role={player.role} size={48} />}
-            <button className="profile__close" onClick={onClose}>
+            {roleVisible && <RoleIcon role={player.role} size={38} />}
+            <button type="button" className="ghost profile__close" onClick={onClose} aria-label="关闭档案">
               ✕
             </button>
           </div>
         </header>
 
         <div className="profile__body">
-          {/* ────── 思考流(仅上帝可见) ────── */}
+          {/* 能力与关键记录（仅上帝视角） */}
           {godMode && (
             <section className="profile__section">
-              <h3>
-                思考流
+              <h4>能力与记录</h4>
+              <div className="profile__kv-list">
+                {player.role === 'witch' && (
+                  <>
+                    <div className="profile__kv">
+                      <span>解药</span>
+                      <span className={player.witchHealUsed ? 'is-used' : 'is-ready'}>
+                        {player.witchHealUsed ? '已使用' : '可用'}
+                      </span>
+                    </div>
+                    <div className="profile__kv">
+                      <span>毒药</span>
+                      <span className={player.witchPoisonUsed ? 'is-used' : 'is-ready'}>
+                        {player.witchPoisonUsed ? '已使用' : '可用'}
+                      </span>
+                    </div>
+                  </>
+                )}
+                {player.role === 'seer' && (
+                  <div className="profile__kv">
+                    <span>查验记录</span>
+                    <span>
+                      {(state.records?.seerChecks ?? []).length === 0
+                        ? '暂无'
+                        : state.records.seerChecks
+                            .map((c) => `D${c.day + 1}:${c.targetId}号(${c.isWolf ? '狼' : '好'})`)
+                            .join('，')}
+                    </span>
+                  </div>
+                )}
+                {player.role === 'guard' && (
+                  <div className="profile__kv">
+                    <span>上一晚守护</span>
+                    <span>
+                      {player.lastGuardedTargetId != null ? `${player.lastGuardedTargetId} 号` : '无 / 空守'}
+                    </span>
+                  </div>
+                )}
+                {player.role === 'hunter' && (
+                  <div className="profile__kv">
+                    <span>开枪状态</span>
+                    <span className={player.hunterCanShoot === false ? 'is-used' : 'is-ready'}>
+                      {player.hunterCanShoot === false ? '已被毒封枪' : '可开枪'}
+                    </span>
+                  </div>
+                )}
+                {player.role === 'idiot' && (
+                  <div className="profile__kv">
+                    <span>免死翻牌</span>
+                    <span>{player.idiotRevealed ? '已触发（无投票权）' : '尚未触发'}</span>
+                  </div>
+                )}
+                {player.role === 'demon_hunter' && (
+                  <div className="profile__kv">
+                    <span>狩猎记录</span>
+                    <span>
+                      {(state.records?.demonHunterActions ?? []).length === 0
+                        ? '暂无'
+                        : state.records.demonHunterActions
+                            .map((d) =>
+                              d.targetId != null ? `N${d.day + 1}:猎${d.targetId}号` : `N${d.day + 1}:放弃`,
+                            )
+                            .join('，')}
+                    </span>
+                  </div>
+                )}
+                {(player.role === 'wolf' || player.role === 'villager') && (
+                  <div className="profile__kv">
+                    <span>风格倾向</span>
+                    <span>{player.personality ? player.personality.name : '原生本色'}</span>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* 内心独白流（仅上帝视角） */}
+          {godMode && (
+            <section className="profile__section">
+              <div className="profile__section-head">
+                <h4>内心独白</h4>
                 <span className="profile__count">{myThoughts.length}</span>
                 {failures.length > 0 && (
                   <span className="profile__count profile__count--warn">
-                    {failures.length} 次校验失败
+                    {failures.length} 次重试
                   </span>
                 )}
-              </h3>
+              </div>
               {myThoughts.length === 0 ? (
-                <div className="profile__empty">还没有任何思考记录</div>
+                <div className="profile__empty">尚无思考记录。</div>
               ) : (
                 <div className="profile__timeline">
                   {myThoughts.map((t, i) => (
                     <div
                       key={i}
-                      className={`profile-thought ${
-                        t.action?.startsWith('⚠️') ? 'profile-thought--fail' : ''
-                      }`}
+                      className={`profile-card ${t.action?.startsWith('⚠️') ? 'profile-card--warn' : ''}`}
                     >
-                      <div className="profile-thought__head">
-                        <span className="profile-thought__day">
-                          第 {t.day} 天 · {PHASE_LABEL[t.phase]}
+                      <div className="profile-card__meta">
+                        <span>
+                          {t.day === 0 ? '序幕' : `第 ${t.day} 天`} · {PHASE_LABEL[t.phase] ?? t.phase}
                         </span>
-                        {t.action && (
-                          <span className="profile-thought__action">{t.action}</span>
-                        )}
+                        {t.action && <span className="profile-card__act">{t.action}</span>}
                       </div>
-                      <div className="profile-thought__body">{t.thinking}</div>
+                      <p className="profile-card__body">{t.thinking}</p>
                     </div>
                   ))}
                 </div>
@@ -102,96 +183,63 @@ export function PlayerProfile({ state, selectedId, godMode, presetLabel, onClose
             </section>
           )}
 
-          {/* ────── 公开行为 ────── */}
+          {/* 公开发言 */}
           <section className="profile__section">
-            <h3>
-              公开行为
+            <div className="profile__section-head">
+              <h4>公开言行</h4>
               <span className="profile__count">{myPublic.length}</span>
-            </h3>
+            </div>
             {myPublic.length === 0 ? (
-              <div className="profile__empty">还没有公开行为</div>
+              <div className="profile__empty">尚无公开发言。</div>
             ) : (
               <div className="profile__timeline">
                 {myPublic.map((e, i) => (
-                  <div key={i} className={`profile-event profile-event--${e.kind}`}>
-                    <div className="profile-event__head">
-                      <span className="profile-event__day">第 {e.day} 天</span>
-                      <span className="profile-event__kind">{kindLabel(e.kind)}</span>
+                  <div key={i} className="profile-card">
+                    <div className="profile-card__meta">
+                      <span>{e.day === 0 ? '初临圆桌' : `第 ${e.day} 天`}</span>
+                      <span className="profile-card__act">
+                        {e.kind === 'last_words' ? '遗言' : e.kind === 'hunter_shot' ? '开枪' : '发言'}
+                      </span>
                     </div>
-                    <div className="profile-event__body">{e.text}</div>
+                    <p className="profile-card__body">{e.text}</p>
                   </div>
                 ))}
               </div>
             )}
           </section>
 
-          {/* ────── 投票记录 ────── */}
+          {/* 投票轨迹 */}
           <section className="profile__section">
-            <h3>投票记录</h3>
+            <h4>投票轨迹</h4>
             <div className="profile__vote-grid">
               <div className="profile__vote-col">
-                <div className="profile__vote-label">投出</div>
-                {votesGiven.length === 0 && <div className="profile__empty">无</div>}
-                {votesGiven.map((v, i) => (
-                  <div key={i} className="profile__vote-row">
-                    <span className="profile__vote-day">D{v.day}</span>
-                    <span>{v.text.replace(`${selectedId} 号 → `, '→ ')}</span>
-                  </div>
-                ))}
+                <div className="profile__vote-label">投出（{votesGiven.length}）</div>
+                {votesGiven.length === 0 ? (
+                  <div className="profile__empty">无</div>
+                ) : (
+                  votesGiven.map((v, i) => (
+                    <div key={i} className="profile__vote-item">
+                      <span className="profile__vote-day">D{v.day}</span>
+                      <span>{v.targetId !== undefined ? `→ ${v.targetId} 号` : '弃票'}</span>
+                    </div>
+                  ))
+                )}
               </div>
               <div className="profile__vote-col">
-                <div className="profile__vote-label">收到</div>
-                {votesReceived.length === 0 && <div className="profile__empty">无</div>}
-                {votesReceived.map((v, i) => (
-                  <div key={i} className="profile__vote-row">
-                    <span className="profile__vote-day">D{v.day}</span>
-                    <span>{v.text.split(' → ')[0]}</span>
-                  </div>
-                ))}
+                <div className="profile__vote-label">收到（{votesReceived.length}）</div>
+                {votesReceived.length === 0 ? (
+                  <div className="profile__empty">无</div>
+                ) : (
+                  votesReceived.map((v, i) => (
+                    <div key={i} className="profile__vote-item">
+                      <span className="profile__vote-day">D{v.day}</span>
+                      <span>来自 {v.speakerId} 号</span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </section>
-
-          {/* ────── 状态汇总 ────── */}
-          {godMode && (
-            <section className="profile__section">
-              <h3>能力状态</h3>
-              <div className="profile__status-grid">
-                {player.role === 'witch' && (
-                  <>
-                    <div className="profile__status-row">
-                      <span>解药</span>
-                      <span className={player.witchHealUsed ? 'used' : 'available'}>
-                        {player.witchHealUsed ? '已用' : '可用'}
-                      </span>
-                    </div>
-                    <div className="profile__status-row">
-                      <span>毒药</span>
-                      <span className={player.witchPoisonUsed ? 'used' : 'available'}>
-                        {player.witchPoisonUsed ? '已用' : '可用'}
-                      </span>
-                    </div>
-                  </>
-                )}
-                {player.role === 'hunter' && (
-                  <div className="profile__status-row">
-                    <span>开枪能力</span>
-                    <span className={player.hunterCanShoot === false ? 'used' : 'available'}>
-                      {player.hunterCanShoot === false ? '被封(毒)' : '可开枪'}
-                    </span>
-                  </div>
-                )}
-                {(player.role === 'villager' ||
-                  player.role === 'seer' ||
-                  player.role === 'wolf') && (
-                  <div className="profile__status-row">
-                    <span>特殊能力</span>
-                    <span>—</span>
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
         </div>
       </aside>
     </>
@@ -201,39 +249,20 @@ export function PlayerProfile({ state, selectedId, godMode, presetLabel, onClose
 function deathLabel(reason: string | undefined): string {
   switch (reason) {
     case 'wolf_kill':
-      return '被狼刀';
+      return '狼人袭击';
     case 'witch_poison':
-      return '被女巫毒';
+      return '女巫毒杀';
     case 'vote_out':
-      return '被投票出局';
+      return '投票放逐';
     case 'hunter_shot':
-      return '被猎人开枪';
+      return '猎人开枪';
+    case 'demon_hunter_hunt':
+      return '猎魔人狩猎';
+    case 'demon_hunter_backfire':
+      return '猎魔人反噬';
     case 'disconnect':
-      return '连接中断被踢';
+      return '中断退出';
     default:
-      return '原因不明';
-  }
-}
-
-function kindLabel(kind: PublicEvent['kind']): string {
-  switch (kind) {
-    case 'speech':
-      return '发言';
-    case 'last_words':
-      return '遗言';
-    case 'vote':
-      return '投票';
-    case 'hunter_shot':
-      return '开枪';
-    case 'announce_death':
-      return '死讯';
-    case 'no_death':
-      return '平安';
-    case 'vote_result':
-      return '投票结果';
-    case 'game_over':
-      return '终局';
-    default:
-      return '';
+      return '已离场';
   }
 }
