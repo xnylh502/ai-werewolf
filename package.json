@@ -14,12 +14,62 @@
     "electron": "node electron/run.cjs",
     "electron:wait": "wait-on http://localhost:5173 && node electron/run.cjs",
     "app": "concurrently -n backend,frontend,electron -c blue,magenta,cyan -k \"npm:dev:backend\" \"npm:dev:frontend\" \"npm:electron:wait\"",
-    "build": "npm --workspace frontend run build",
+    "build": "npm --workspace frontend run build && npm run build:backend",
+    "build:backend": "node scripts/build-backend.mjs",
+    "dist:win": "npm run build && electron-builder --win nsis portable --publish never",
     "test": "tsx --test frontend/src/game/__tests__/engine.test.ts"
+  },
+  "build": {
+    "appId": "com.xnylh502.aiwerewolf",
+    "productName": "AI Werewolf",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "backend/dist/**/*",
+      "assets/icon.ico",
+      "assets/icon-256.png",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "frontend/dist",
+        "to": "frontend-dist"
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "ai-werewolf-v${version}-windows-setup.exe"
+    },
+    "portable": {
+      "artifactName": "ai-werewolf-v${version}-windows-portable.exe"
+    }
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
     "electron": "^33.2.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "sharp": "^0.34.5",
     "to-ico": "^1.1.5",
     "wait-on": "^8.0.1"

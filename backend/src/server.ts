@@ -2,34 +2,41 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Agent, setGlobalDispatcher } from 'undici';
 
 dotenv.config();
 
-// 全局连接池:复用到上游 LLM(opencode.ai)的 TCP/TLS 连接。
-// Node 默认 keep-alive 只有 4 秒,阶段之间一停顿连接就被回收,每次都要重新 TLS 握手
-// (单次 ~100~300ms)。一局几百次调用累计能省好几秒。这里把保活拉到 60 秒、放开并发数。
-setGlobalDispatcher(
-  new Agent({
-    keepAliveTimeout: 60_000, // 连接保活 60 秒
-    keepAliveMaxTimeout: 10 * 60_000,
-    connections: 64, // 每个 origin 最多 64 条并发连接(够 7~12 个 AI 并行)
-    pipelining: 1,
-  }),
-);
+// 全局连接池:仅在 Node 22+ 启用 undici@8 连接池(Electron 33 内置 Node 20,自带 fetch 连接池)。
+async function configureDispatcher() {
+  const major = Number(process.versions.node.split('.')[0] ?? 0);
+  if (major < 22) return;
+  try {
+    const { Agent, setGlobalDispatcher } = await import('undici');
+    setGlobalDispatcher(
+      new Agent({
+        keepAliveTimeout: 60_000, // 连接保活 60 秒
+        keepAliveMaxTimeout: 10 * 60_000,
+        connections: 64, // 每个 origin 最多 64 条并发连接(够 7~12 个 AI 并行)
+        pipelining: 1,
+      }),
+    );
+  } catch (err) {
+    console.warn('[backend] skip undici dispatcher:', err instanceof Error ? err.message : err);
+  }
+}
+
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+let DATA_DIR = process.env.DATA_DIR || path.join(moduleDir, '..', 'data');
+let PRESETS_FILE = path.join(DATA_DIR, 'llm-presets.json');
+let REPLAYS_DIR = path.join(DATA_DIR, 'replays');
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-const PORT = Number(process.env.PORT ?? 8787);
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const PRESETS_FILE = path.join(DATA_DIR, 'llm-presets.json');
-const REPLAYS_DIR = path.join(DATA_DIR, 'replays');
+const DEFAULT_PORT = Number(process.env.PORT ?? 8787);
 
 // ============================================================
 // 持久化:LLM 预设存到 backend/data/llm-presets.json
@@ -343,7 +350,60 @@ app.post('/api/chat', async (req: Request, res: Response) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`[backend] LLM proxy listening on http://localhost:${PORT}`);
-  console.log(`[backend] presets file: ${PRESETS_FILE}`);
-});
+export interface StartServerOptions {
+  port?: number;
+  host?: string;
+  dataDir?: string;
+  staticDir?: string;
+}
+
+export async function startServer(options: StartServerOptions = {}): Promise<{
+  server: http.Server;
+  port: number;
+  close: () => Promise<void>;
+}> {
+  await configureDispatcher();
+
+  if (options.dataDir) {
+    DATA_DIR = options.dataDir;
+    PRESETS_FILE = path.join(DATA_DIR, 'llm-presets.json');
+    REPLAYS_DIR = path.join(DATA_DIR, 'replays');
+  }
+
+  if (options.staticDir) {
+    const staticDir = options.staticDir;
+    app.use(express.static(staticDir));
+    app.get('*', (req: Request, res: Response, next) => {
+      if (req.path.startsWith('/api/')) return next();
+      res.sendFile(path.join(staticDir, 'index.html'));
+    });
+  }
+
+  const port = options.port ?? DEFAULT_PORT;
+  const host = options.host ?? '127.0.0.1';
+
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, host, () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+      console.log(`[backend] LLM proxy listening on http://${host}:${actualPort}`);
+      console.log(`[backend] presets file: ${PRESETS_FILE}`);
+      resolve({
+        server,
+        port: actualPort,
+        close: () =>
+          new Promise<void>((resClose) => {
+            server.close(() => resClose());
+          }),
+      });
+    });
+    server.on('error', reject);
+  });
+}
+
+if (process.env.WEREWOLF_EMBEDDED !== '1') {
+  startServer().catch((err) => {
+    console.error('[backend] failed to start:', err);
+    process.exit(1);
+  });
+}

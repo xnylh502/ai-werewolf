@@ -1,5 +1,5 @@
 // Electron 主进程:打开一个独立窗口跑 AI 狼人杀。
-// 跟用户浏览器隔离 —— 自己一套 Chromium、自己一套 GPU 通道,不受浏览器是否开硬件加速影响。
+// 打包态自动内嵌启动 Express 后端并托管前端静态资源，双击即用。
 
 const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
 const path = require('node:path');
@@ -7,22 +7,38 @@ const path = require('node:path');
 // ============================================================
 // GPU / 性能开关
 // ============================================================
-// 即使 Windows 把 GPU 列在黑名单也强制启用，同时强制开启 GPU 硬件加速光栅化与 OOP 越级光栅化，彻底榨干显卡性能并拉高渲染优先级
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('force-gpu-rasterization');
 app.commandLine.appendSwitch('enable-oop-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-native-gpu-memory-buffers');
-// 让 canvas 也走 GPU
 app.commandLine.appendSwitch('enable-features', 'CanvasOopRasterization,AcceleratedVideoDecodeLinuxGL');
-// 提高交互优先级
 app.commandLine.appendSwitch('enable-smooth-scrolling');
 
 const DEV_URL = process.env.ELECTRON_DEV_URL || 'http://localhost:5173';
 const isDev = !app.isPackaged;
 
 let mainWindow = null;
+let backendHandle = null;
+let activeAppUrl = DEV_URL;
+
+async function ensureBackend() {
+  if (isDev) {
+    activeAppUrl = DEV_URL;
+    return;
+  }
+  const { startServer } = require(path.join(__dirname, '..', 'backend', 'dist', 'server.cjs'));
+  const staticDir = path.join(process.resourcesPath, 'frontend-dist');
+  const dataDir = path.join(app.getPath('userData'), 'data');
+  backendHandle = await startServer({
+    port: 0,
+    host: '127.0.0.1',
+    dataDir,
+    staticDir,
+  });
+  activeAppUrl = `http://127.0.0.1:${backendHandle.port}/`;
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -30,7 +46,8 @@ function createWindow() {
     height: 920,
     minWidth: 1100,
     minHeight: 720,
-    title: 'AI 狼人杀 · 上帝视角',
+    title: '圆桌 · AI 狼人杀',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     backgroundColor: '#15151c',
     autoHideMenuBar: false,
     show: false,
@@ -38,35 +55,29 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      backgroundThrottling: false, // 禁用后台挂起限制，让游戏在失去焦点或最小化时依然享有高优先级 GPU 渲染
-      // 默认就是开的,这里写出来当文档
-      // hardwareAcceleration via app.disableHardwareAcceleration() — 不要调用即保持启用
+      backgroundThrottling: false,
     },
   });
 
-  if (isDev) {
-    mainWindow.loadURL(DEV_URL).catch((err) => {
-      console.error('[electron] 加载 dev URL 失败:', err);
-      dialog.showErrorBox(
-        '前端没启动',
-        `无法连接 ${DEV_URL}\n\n请先在另一个终端跑:\n  npm run dev\n\n然后重新打开 Electron。`,
-      );
-    });
-  } else {
-    mainWindow.loadFile(path.join(__dirname, '..', 'frontend', 'dist', 'index.html'));
-  }
+  mainWindow.loadURL(activeAppUrl).catch((err) => {
+    console.error('[electron] 加载页面失败:', err);
+    dialog.showErrorBox(
+      isDev ? '前端没启动' : '启动失败',
+      isDev
+        ? `无法连接 ${activeAppUrl}\n\n请先在另一个终端跑:\n  npm run dev\n\n然后重新打开 Electron。`
+        : `无法连接本地服务 ${activeAppUrl}\n\n${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
   });
 
-  // 外部链接 → 系统浏览器
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
   });
 
-  // 渲染进程崩了给点提示
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
     console.error('[electron] 渲染进程崩溃:', details.reason);
   });
@@ -120,10 +131,7 @@ function buildMenu() {
         { type: 'separator' },
         {
           label: '回到游戏',
-          click: () => {
-            if (isDev) mainWindow?.loadURL(DEV_URL);
-            else mainWindow?.loadFile(path.join(__dirname, '..', 'frontend', 'dist', 'index.html'));
-          },
+          click: () => mainWindow?.loadURL(activeAppUrl),
         },
       ],
     },
@@ -131,13 +139,32 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  try {
+    await ensureBackend();
+  } catch (err) {
+    dialog.showErrorBox(
+      '内置后端启动失败',
+      err instanceof Error ? err.stack || err.message : String(err),
+    );
+    app.quit();
+    return;
+  }
+
   buildMenu();
   createWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  if (backendHandle) {
+    const h = backendHandle;
+    backendHandle = null;
+    h.close().catch(() => {});
+  }
 });
 
 app.on('window-all-closed', () => {
